@@ -70,3 +70,21 @@ export const profileSchema = z.object({ username: z.string().trim().min(3).max(2
 export const whiteboardSchema = z.object({
   id: z.string().uuid().optional(), title: z.string().trim().min(1).max(100), document: boardDocumentSchema,
 });
+export const templateSchema = z.object({
+  title: z.string().trim().min(1, 'Enter a template name.').max(100),
+  description: z.string().trim().max(2000).default(''),
+  language,
+  category: z.string().trim().min(1, 'Enter a category.').max(40).default('General'),
+  tags: z.array(z.string().trim().min(1).max(24)).max(8).default([])
+    .transform(tags => [...new Set(tags.map(tag => tag.toLowerCase()))]),
+  code: source.refine(value => value.trim().length > 0, 'Enter some template code.'),
+});
+export const templateQuerySchema = z.object({
+  search: z.string().trim().max(200).default(''),
+  language: language.optional(),
+  category: z.string().trim().min(1).max(40).optional(),
+  tag: z.string().trim().min(1).max(24).transform(value => value.toLowerCase()).optional(),
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(12),
+});
+export const templateIdSchema = z.string().uuid('Invalid template ID.');

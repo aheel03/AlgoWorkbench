@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ZodError } from 'zod';
-import { LANGUAGES, runSchema, stressSchema, stressStepSchema, stressReportSchema, solutionSchema, profileSchema, whiteboardSchema } from './validation.js';
+import { LANGUAGES, runSchema, stressSchema, stressStepSchema, stressReportSchema, solutionSchema, profileSchema, whiteboardSchema, templateSchema, templateQuerySchema, templateIdSchema } from './validation.js';
 import { execute, HttpError } from './compiler.js';
 import { createJob, publicJob, runStress, runStressCase } from './stress.js';
 
@@ -24,6 +24,10 @@ const dbError = error => {
   if (['42P01', 'PGRST205', '42703'].includes(error.code)) throw new HttpError(503, 'Database setup is pending. Run supabase/schema.sql in the Supabase SQL Editor.');
   if (error.code === '23505') throw new HttpError(409, 'That username is already taken.');
   throw new HttpError(502, 'Your data could not be saved or loaded. Please try again.');
+};
+const templateDbError = error => {
+  if (['42P01', 'PGRST205', '42703'].includes(error.code)) throw new HttpError(503, 'Template Vault setup is pending. Run supabase/migrations/20261208_code_templates.sql in the Supabase SQL Editor.');
+  dbError(error);
 };
 const auth = asyncRoute(async (req, res, next) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -140,6 +144,49 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
   app.get('/api/solutions', asyncRoute(async (req, res) => {
     const { data, error } = await req.db.from('solutions').select('id,title,language,updated_at').eq('user_id', req.user.id).order('updated_at', { ascending: false }).limit(100);
     if (error) dbError(error); res.json(data);
+  }));
+  app.get('/api/templates', asyncRoute(async (req, res) => {
+    const filters = templateQuerySchema.parse(req.query);
+    let query = req.db.from('code_templates')
+      .select('id,title,description,language,category,tags,created_at,updated_at', { count: 'exact' })
+      .eq('user_id', req.user.id);
+    if (filters.search) {
+      // Use a single parameterized filter; never interpolate user input into .or().
+      const search = filters.search.replace(/[\\%_]/g, character => `\\${character}`);
+      query = query.ilike('search_text', `%${search}%`);
+    }
+    if (filters.language) query = query.eq('language', filters.language);
+    if (filters.category) query = query.eq('category', filters.category);
+    if (filters.tag) {
+      const tag = filters.tag.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      query = query.filter('tags', 'cs', `{"${tag}"}`);
+    }
+    const offset = (filters.page - 1) * filters.pageSize;
+    const { data, count, error } = await query.order('updated_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + filters.pageSize - 1);
+    if (error) templateDbError(error);
+    res.json({ items: data, total: count || 0, page: filters.page, pageSize: filters.pageSize, hasMore: offset + data.length < (count || 0) });
+  }));
+  app.get('/api/templates/:id', asyncRoute(async (req, res) => {
+    const id = templateIdSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('code_templates').select('id,title,description,language,category,tags,code,created_at,updated_at').eq('id', id).eq('user_id', req.user.id).maybeSingle();
+    if (error) templateDbError(error); if (!data) throw new HttpError(404, 'Template not found.'); res.json(data);
+  }));
+  app.post('/api/templates', asyncRoute(async (req, res) => {
+    const fields = templateSchema.parse(req.body);
+    const { data, error } = await req.db.from('code_templates').insert({ ...fields, user_id: req.user.id })
+      .select('id,title,description,language,category,tags,code,created_at,updated_at').single();
+    if (error) templateDbError(error); res.status(201).json(data);
+  }));
+  app.patch('/api/templates/:id', asyncRoute(async (req, res) => {
+    const id = templateIdSchema.parse(req.params.id), fields = templateSchema.parse(req.body);
+    const { data, error } = await req.db.from('code_templates').update(fields).eq('id', id).eq('user_id', req.user.id)
+      .select('id,title,description,language,category,tags,code,created_at,updated_at').maybeSingle();
+    if (error) templateDbError(error); if (!data) throw new HttpError(404, 'Template not found.'); res.json(data);
+  }));
+  app.delete('/api/templates/:id', asyncRoute(async (req, res) => {
+    const id = templateIdSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('code_templates').delete().eq('id', id).eq('user_id', req.user.id).select('id').maybeSingle();
+    if (error) templateDbError(error); if (!data) throw new HttpError(404, 'Template not found.'); res.status(204).end();
   }));
   app.get('/api/solutions/:id', asyncRoute(async (req, res) => {
     const { data, error } = await req.db.from('solutions').select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();

@@ -1,6 +1,6 @@
 # AlgoWorkbench
 
-A competitive programming workspace for the CSE 4113 Internet Programming Lab project, based on `requirements/AlgoWorkBenchFD.pdf`. This implementation covers **FR-01–08** (accounts and online IDE), **FR-13–19** (stress testing), and **FR-27–28** (whiteboard), with saved solutions, boards, and stress-test history.
+A competitive programming workspace for the CSE 4113 Internet Programming Lab project, based on `requirements/AlgoWorkBenchFD.pdf`. This implementation covers **FR-01–08** (accounts and online IDE), **FR-13–19** (stress testing), **FR-22–26** (template vault), and **FR-27–28** (whiteboard), with private saved solutions, templates, boards, and stress-test history.
 
 The interface uses a pixel-inspired workbench with green accents, square borders, and desktop/mobile layouts. The header's light/dark toggle changes the entire app, including code editors, dialogs, and the whiteboard. Appearance is stored in the browser and restored before the page paints.
 
@@ -25,13 +25,35 @@ The supplied credentials are already configured in the local, ignored `.env`. Fo
 
 ## One-time Supabase setup
 
-1. Open the SQL Editor for your Supabase project and run **[supabase/schema.sql](supabase/schema.sql)**. This creates `profiles`, `solutions`, `stress_runs`, and `whiteboards`, along with indexes and row-level security policies. It is safe to run again. **Existing installations only need to apply [the whiteboard migration](supabase/migrations/20261123_whiteboards.sql) to add board saves.**
+1. Open the SQL Editor for your Supabase project and run **[supabase/schema.sql](supabase/schema.sql)**. This creates `profiles`, `solutions`, `stress_runs`, `whiteboards`, and `code_templates`, along with indexes and row-level security policies. It is safe to run again. For an existing installation, apply any missing incremental migrations: [whiteboard saves](supabase/migrations/20261123_whiteboards.sql) and [Template Vault](supabase/migrations/20261208_code_templates.sql).
 2. In **Authentication → URL Configuration**, set Site URL to `http://localhost:5173` and add `http://localhost:5173` and `http://127.0.0.1:5173` to Redirect URLs. Add your deployed URL before deployment.
 3. Email registration is enabled in the supplied project and **email confirmation is required**. New users must follow the confirmation email before signing in. Account creation uses Supabase Auth directly; no custom schema is needed for authentication itself.
 
 The provided publishable/secret API keys do **not** grant SQL migration access. The migration must be applied in the SQL Editor or through a separately authorized database connection. Until it is applied, account creation, sign-in, compilation, and stress testing work, while account profiles, saved solutions, and saved stress history display a setup message.
 
 Passwords and refresh tokens are managed by Supabase Auth. Profiles are created when the user saves their profile. Normal data requests use the user's verified access token and the publishable key, so RLS remains active; the secret key is reserved for server administration and the optional live integration test.
+
+## Confirmation emails opening localhost after deployment
+
+If the confirmation email takes you to `http://localhost:3000`, check **[Supabase Authentication → URL Configuration](https://supabase.com/dashboard/project/hlgkzndgvyumoxnsaozl/auth/url-configuration)**. Set **Site URL** to `https://algowb.vercel.app` and include the following in **Redirect URLs**:
+
+```text
+https://algowb.vercel.app
+http://localhost:5173
+http://127.0.0.1:5173
+```
+
+The sign-up code already passes `window.location.origin` as `emailRedirectTo`. Supabase must accept that origin; otherwise it can fall back to the project's Site URL. Save these settings in Supabase rather than changing the local `.env` or starting a server on port 3000. If the failed redirect already contained `access_token`, the email may already be confirmed: open the production site and sign in with the existing account. If you customized the confirmation email template, its confirmation link should use `{{ .ConfirmationURL }}` rather than a hard-coded localhost link.
+
+Verify the live API, the Supabase project/key match, email confirmation settings, and the actual chosen redirect:
+
+```sh
+npm run check:auth
+# Or check a different deployment:
+npm run check:auth -- https://your-deployment.vercel.app
+```
+
+This diagnostic sends no emails and creates no accounts. It deliberately uses an invalid token to inspect only the return URL and never prints real confirmation links or session tokens. A nonzero exit code indicates a failed check or an incorrect production redirect. See [Supabase redirect configuration](https://supabase.com/docs/guides/auth/redirect-urls).
 
 ## Features
 
@@ -40,6 +62,27 @@ Passwords and refresh tokens are managed by Supabase Auth. Profiles are created 
 - **Languages:** C++20, Python 3, Java, JavaScript, and C. All compilation happens in OnlineCompiler.io's remote sandbox. Programs are never executed on the application server.
 - **Stress Lab:** separate languages for reference and optimized solutions; seeded integer-array and pair generators; custom generator programs; whitespace-token or exact comparison; up to 50 test cases; per-program execution limits; live progress; cancellation; first counterexample with actual outputs/errors; input and JSON downloads; saved run history. Results survive browser refresh, and active jobs reconnect while the server retains them.
 - **Whiteboard:** pen, whole-element eraser, rectangles, ellipses, lines, arrows, multiline text, selection/moving, duplication, colors, stroke widths, shape fill, text sizes, 40-step undo/redo, clear confirmation, pan/zoom/fit, dotted/grid/plain backgrounds, snap to grid, and editable array/binary-tree/directed-graph presets. Board drafts autosave per user in the browser. Account saves can be reopened or deleted under **My boards**. Export PNG/SVG images or editable JSON; import JSON to continue a diagram.
+- **Template Vault:** private reusable code at `/templates`, stored separately from solutions. Create, edit, delete, search, and filter templates; organize by category and up to eight tags; copy or export source; save the current IDE code as a template; open templates back in the IDE. Search includes names, notes, categories, tags, and code. Drafts survive navigation and browser reloads, with confirmation before replacing unsaved edits.
+
+### Template Vault setup and use
+
+Existing installations must run **[supabase/migrations/20261208_code_templates.sql](supabase/migrations/20261208_code_templates.sql)** once in the Supabase SQL Editor. It adds `code_templates`, its indexes, a trigger that maintains searchable text and update timestamps, and RLS policies. Each record belongs to one Supabase Auth user. No new environment variables are needed.
+
+Open **Template Vault** in the navigation or visit `/templates` directly. Sign in, click **New template**, and enter a name, language, category, optional comma-separated tags and notes, and source code. Click **Save template** or press `Ctrl+S` / `Cmd+S`. Use search and language filtering to find templates; click category or tag chips to restrict the list. Lists are paginated, and source code is loaded only when a template is opened.
+
+From the IDE, **Save as template** copies the current source into a new vault draft. From the vault, **Open in IDE** reuses the current template source and language while keeping the existing stdin. Existing custom IDE code requires confirmation before replacement. Editing a template does not modify any saved solution. Account saves remain available across sessions and devices; unsaved edits are local to that browser and user.
+
+All vault endpoints require an authenticated user's `Authorization: Bearer <access_token>` header. Ownership comes from the verified session; requests cannot choose another `user_id`.
+
+| Endpoint | Behavior |
+| --- | --- |
+| `GET /api/templates` | List own template metadata with `search`, `language`, `category`, `tag`, `page`, and `pageSize` filters |
+| `POST /api/templates` | Create a template |
+| `GET /api/templates/:id` | Read one owned template and its code |
+| `PATCH /api/templates/:id` | Replace an owned template's editable fields |
+| `DELETE /api/templates/:id` | Permanently delete an owned template |
+
+Create and update bodies accept `title`, `language`, `code`, `category` (default `General`), `tags` (default `[]`), and `description` (default empty). Source is limited to 90,000 characters, title to 100, category to 40, notes to 2,000, and tags to eight distinct lowercase values of up to 24 characters each. Default list pages contain 12 records, with a maximum page size of 50. Missing and inaccessible record IDs return 404. Browser routes also support `/stress`, `/whiteboard`, `/solutions`, and `/account`, with back/forward navigation.
 
 ### Whiteboard controls and persistence
 
@@ -165,6 +208,6 @@ requirements/         Original academic requirements PDF
 
 In persistent-server mode, stress jobs live in process memory and stop on server restart; finished jobs remain available for 30 minutes. Vercel uses the per-case browser-driven mode described above. Set `STRESS_MODE=stepped` to exercise that mode locally. Both modes have a 10-minute overall deadline and save reports to Supabase. Execution quotas are per process; deployments requiring strict quotas across multiple instances should use a shared rate-limit store.
 
-The testcase debugger, algorithm visualizer, and template vault are outside this implementation's requested scope.
+The testcase debugger and algorithm visualizer are outside this implementation's requested scope.
 
 Provider references: [OnlineCompiler run API](https://onlinecompiler.io/docs/run-code), [compiler identifiers](https://onlinecompiler.io/docs/compilers), [Supabase email signup](https://supabase.com/docs/reference/javascript/auth-signup), [Supabase API key roles](https://supabase.com/docs/guides/getting-started/api-keys), [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js), [Vercel routing configuration](https://vercel.com/docs/project-configuration/vercel-json).
