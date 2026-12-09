@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
-import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users } from 'lucide-react';
-import type { BoardDocument } from '../shared/whiteboard.js';
+import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2 } from 'lucide-react';
+import { emptyDocument, type BoardDocument } from '../shared/whiteboard.js';
 import { Auth } from './Auth';
 import { IDE } from './IDE';
 import { Stress } from './Stress';
 import { Account, Library } from './Account';
 import { Modal } from './components';
 import { Whiteboard } from './Whiteboard';
+import { GraphEditor } from './GraphEditor';
 import { useTheme } from './theme';
 import { TemplateVault, type TemplateSource } from './TemplateVault';
 import { Community } from './Community';
@@ -15,9 +16,9 @@ import { PublicProfile } from './PublicProfile';
 import { initialSolution, starters, useDraft } from './lib';
 import type { AppConfig, AppContext, Language, Solution, StressConfig, StressJob } from './types';
 
-type Page = 'ide' | 'stress' | 'whiteboard' | 'templates' | 'library' | 'community' | 'profile' | 'account';
+type Page = 'ide' | 'stress' | 'whiteboard' | 'graph' | 'templates' | 'library' | 'community' | 'profile' | 'account';
 const pagePaths: Record<Exclude<Page, 'profile'>, string> = {
-  ide: '/', stress: '/stress', whiteboard: '/whiteboard', templates: '/templates',
+  ide: '/', stress: '/stress', whiteboard: '/whiteboard', graph: '/graph', templates: '/templates',
   library: '/solutions', community: '/community', account: '/account',
 };
 
@@ -36,9 +37,10 @@ const nav = [
   { id: 'ide', label: 'Online IDE', icon: Terminal, shortcut: '01' },
   { id: 'stress', label: 'Stress Lab', icon: FlaskConical, shortcut: '02' },
   { id: 'whiteboard', label: 'Whiteboard', icon: PanelsTopLeft, shortcut: '03' },
-  { id: 'templates', label: 'Template Vault', icon: BookMarked, shortcut: '04' },
-  { id: 'library', label: 'My solutions', icon: FolderOpen, shortcut: '05' },
-  { id: 'community', label: 'Community', icon: Users, shortcut: '06' },
+  { id: 'graph', label: 'Graph Editor', icon: Share2, shortcut: '04' },
+  { id: 'templates', label: 'Template Vault', icon: BookMarked, shortcut: '05' },
+  { id: 'library', label: 'My solutions', icon: FolderOpen, shortcut: '06' },
+  { id: 'community', label: 'Community', icon: Users, shortcut: '07' },
 ] as const;
 
 type PendingIDE = { title: string; language: Language; code: string; input?: string; is_public?: boolean; message: string; confirmLabel: string };
@@ -97,6 +99,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
         <div hidden={page !== 'ide'}><IDE ctx={ctx} active={page === 'ide'} solution={solution} setSolution={setSolution} onSaveTemplate={() => { if (!ctx.requireAuth()) return; setIncomingTemplate({ title: solution.title, language: solution.language, code: solution.code }); navigate('templates'); }} onSaved={() => setRefresh(r => r + 1)} /></div>
         <Stress ctx={ctx} active={page === 'stress'} restored={restored} onRestored={clearRestored} />
         <Whiteboard ctx={ctx} active={page === 'whiteboard'} incoming={incomingBoard} onIncomingHandled={clearIncomingBoard} />
+        <GraphEditor ctx={ctx} active={page === 'graph'} onSendToWhiteboard={payload => { setIncomingBoard({ title: payload.title, document: { ...emptyDocument(), elements: payload.elements } }); navigate('whiteboard'); ctx.notify('Graph opened in Whiteboard.'); }} />
         <TemplateVault ctx={ctx} active={page === 'templates'} incoming={incomingTemplate} onIncomingHandled={clearIncomingTemplate} onOpen={source => openInIDE(source, 'Template opened in the IDE.')} />
         {page === 'library' && <Library ctx={ctx} refresh={refresh} onOpen={s => { setSolution(s); navigate('ide'); ctx.notify('Solution opened.'); }} onHistory={r => { setRestored(r); navigate('stress'); }} />}
         <Community ctx={ctx} active={page === 'community'} onOpenProfile={username => navigate('profile', username)} />
@@ -116,7 +119,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
       <footer className="site-footer"><span><span className="brand-mini">&gt;_</span> Competitive programming workspace.</span><span>AlgoWorkbench <span className="accent">✦</span></span></footer>
     </div>
     {pendingIDE && <Modal title="Replace IDE code?" onClose={() => setPendingIDE(null)}><p className="muted">The current IDE code will be replaced. Save or export it first if you need a copy.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setPendingIDE(null)}>Keep current code</button><button className="button primary" onClick={() => confirmOpenInIDE(pendingIDE)}>{pendingIDE.confirmLabel}</button></div></Modal>}
-    {help && <Modal title="Quick start guide" wide onClose={() => setHelp(false)}><div className="guide"><div><Terminal className="accent" /><h3>Online IDE</h3><p>Choose a language, write your solution, and add standard input. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run. Sign in first to use the compiler.</p></div><div><FlaskConical className="purple-text" /><h3>Stress testing</h3><p>Put a trusted brute-force solution beside your optimized one. Configure an array or pair generator, or write your own. The lab stops at the first failure.</p></div><div><FolderOpen className="accent" /><h3>Saved work, templates & visibility</h3><p>Save solutions to your account with <kbd>Ctrl</kbd> + <kbd>S</kbd>. Saved code, templates, and whiteboards are public by default unless you mark them private.</p></div><div><Users className="purple-text" /><h3>Community & activity heatmap</h3><p>Every run, code save, and whiteboard save updates your GitHub-style heatmap. Browse Community to inspect other programmers’ heatmaps and public work.</p></div></div></Modal>}
+    {help && <Modal title="Quick start guide" wide onClose={() => setHelp(false)}><div className="guide"><div><Terminal className="accent" /><h3>Online IDE</h3><p>Choose a language, write your solution, and add standard input. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run. Sign in first to use the compiler.</p></div><div><FlaskConical className="purple-text" /><h3>Stress testing</h3><p>Put a trusted brute-force solution beside your optimized one. Configure an array or pair generator, or write your own. The lab stops at the first failure.</p></div><div><FolderOpen className="accent" /><h3>Saved work, templates & visibility</h3><p>Save solutions to your account with <kbd>Ctrl</kbd> + <kbd>S</kbd>. Saved code, templates, and whiteboards are public by default unless you mark them private.</p></div><div><Users className="purple-text" /><h3>Community & activity heatmap</h3><p>Every run, code save, and whiteboard save updates your GitHub-style heatmap. Browse Community to inspect other programmers’ heatmaps and public work.</p></div><div><PanelsTopLeft className="accent" /><h3>Whiteboard &amp; Graph Editor</h3><p>Draw with the pen, shapes, arrows, and text on the Whiteboard, or open <strong>Graph Editor</strong> to render undirected, directed, and <code>flow/cap</code> graphs with live gravity physics, then export SVG/PNG or send them to the Whiteboard.</p></div></div></Modal>}
   </div>;
 }
 
@@ -140,7 +143,7 @@ export default function App() {
             if (!alive) return;
             // Keep the work a guest just wrote when they sign in to run it.
             if (event === 'SIGNED_IN' && current) {
-              for (const feature of ['ide', 'stress', 'whiteboard']) {
+              for (const feature of ['ide', 'stress', 'whiteboard', 'graph']) {
                 try {
                   const target = `awb-${feature}-${current.user.id}`;
                   const guest = localStorage.getItem(`awb-${feature}-guest`);

@@ -142,7 +142,7 @@ export function Whiteboard({ ctx, active, incoming, onIncomingHandled }: {
   }
   function fitted(document: BoardDocument): View {
     const rect = surface.current?.getBoundingClientRect();
-    if (!rect || !document.elements.length) return defaultView;
+    if (!rect || !rect.width || !rect.height || !document.elements.length) return defaultView;
     const bounds = sceneBounds(document.elements, 55);
     const next = Math.max(0.2, Math.min(1.5, rect.width / bounds.width, rect.height / bounds.height));
     return { zoom: next, x: (rect.width - bounds.width * next) / 2 - bounds.x * next, y: (rect.height - bounds.height * next) / 2 - bounds.y * next };
@@ -254,8 +254,8 @@ export function Whiteboard({ ctx, active, incoming, onIncomingHandled }: {
   useEffect(() => {
     if (!incoming) return;
     const next = incoming;
-    replace(() => reset({ title: next.title, document: next.document, view: fitted(next.document), is_public: true }));
     onIncomingHandled?.();
+    replace(() => reset({ title: next.title, document: next.document, view: fitted(next.document), is_public: true }));
   }, [incoming]);
   function reset(next: Draft) { revision.current++; setDraft(next); setPast([]); setFuture([]); setSelected(null); setError(null); setSavedSignature(null); }
   async function save() {
