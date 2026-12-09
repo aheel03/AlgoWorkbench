@@ -6,13 +6,22 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { ZodError } from 'zod';
-import { LANGUAGES, runSchema, stressSchema, stressStepSchema, stressReportSchema, solutionSchema, profileSchema, whiteboardSchema, templateSchema, templateQuerySchema, templateIdSchema } from './validation.js';
+import {
+  LANGUAGES, runSchema, stressSchema, stressStepSchema, stressReportSchema,
+  solutionSchema, profileSchema, whiteboardSchema, templateSchema, templateQuerySchema,
+  templateIdSchema, uuidSchema, visibilitySchema, usernameParamSchema,
+  publicProfilesQuerySchema, heatmapQuerySchema,
+} from './validation.js';
 import { execute, HttpError } from './compiler.js';
 import { createJob, publicJob, runStress, runStressCase } from './stress.js';
+import { buildHeatmap, ensureProfile, escapeLike, MISSING_SCHEMA_CODES, safeRecordActivity } from './activity.js';
 
 const asyncRoute = fn => (req, res, next) => Promise.resolve(fn(req, res, next)).catch(next);
 const jobs = new Map();
 const activeRuns = new Map();
+const TEMPLATE_COLS = 'id,title,description,language,category,tags,is_public,created_at,updated_at';
+const TEMPLATE_DETAIL_COLS = 'id,title,description,language,category,tags,code,is_public,created_at,updated_at';
+
 const client = token => {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) throw new HttpError(503, 'Supabase is not configured. Add the server environment variables.');
   return createClient(process.env.SUPABASE_URL, process.env.SUPABASE_PUBLISHABLE_KEY, {
@@ -21,14 +30,25 @@ const client = token => {
   });
 };
 const dbError = error => {
-  if (['42P01', 'PGRST205', '42703'].includes(error.code)) throw new HttpError(503, 'Database setup is pending. Run supabase/schema.sql in the Supabase SQL Editor.');
+  if (MISSING_SCHEMA_CODES.has(error.code)) throw new HttpError(503, 'Database setup is pending. Run supabase/schema.sql in the Supabase SQL Editor.');
   if (error.code === '23505') throw new HttpError(409, 'That username is already taken.');
   throw new HttpError(502, 'Your data could not be saved or loaded. Please try again.');
 };
-const templateDbError = error => {
-  if (['42P01', 'PGRST205', '42703'].includes(error.code)) throw new HttpError(503, 'Template Vault setup is pending. Run supabase/migrations/20261208_code_templates.sql in the Supabase SQL Editor.');
+const featureDbError = (error, migrationFile) => {
+  if (MISSING_SCHEMA_CODES.has(error.code)) throw new HttpError(503, `Database migration is pending. Run ${migrationFile} in the Supabase SQL Editor.`);
   dbError(error);
 };
+const templateDbError = error => {
+  if (error.code === '42703' && /is_public/i.test(error.message || '')) throw new HttpError(503, 'Database migration is pending. Run supabase/migrations/20261209_public_profiles_and_heatmap.sql in the Supabase SQL Editor.');
+  if (MISSING_SCHEMA_CODES.has(error.code)) throw new HttpError(503, 'Template Vault setup is pending. Run supabase/migrations/20261208_code_templates.sql in the Supabase SQL Editor.');
+  dbError(error);
+};
+const columnDbError = error => {
+  if (error.code === '42703') throw new HttpError(503, 'Database migration is pending. Run supabase/migrations/20261209_public_profiles_and_heatmap.sql in the Supabase SQL Editor.');
+  dbError(error);
+};
+const communityDbError = error => featureDbError(error, 'supabase/migrations/20261209_public_profiles_and_heatmap.sql');
+
 const auth = asyncRoute(async (req, res, next) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) throw new HttpError(401, 'Sign in to run code and save your work.');
@@ -37,6 +57,39 @@ const auth = asyncRoute(async (req, res, next) => {
   if (error || !data.user) throw new HttpError(401, 'Your session has expired. Please sign in again.');
   req.user = data.user; req.db = db; next();
 });
+
+async function findPublicProfile(db, rawUsername) {
+  const username = usernameParamSchema.parse(rawUsername);
+  const { data, error } = await db.from('profiles').select('id,username,created_at').ilike('username', escapeLike(username)).maybeSingle();
+  if (error) communityDbError(error);
+  if (!data) throw new HttpError(404, 'User profile not found.');
+  return data;
+}
+
+async function readPublicItem(req, res, table, columns, label) {
+  const db = client();
+  const profile = await findPublicProfile(db, req.params.username);
+  const id = uuidSchema.parse(req.params.id);
+  const { data, error } = await db.from(table).select(columns).eq('id', id).eq('user_id', profile.id).eq('is_public', true).maybeSingle();
+  if (error) communityDbError(error);
+  if (!data) throw new HttpError(404, `${label} not found or is private.`);
+  res.json({ profile, item: data });
+}
+
+async function toggleVisibility(req, res, table, columns, label, onError) {
+  const id = uuidSchema.parse(req.params.id);
+  const { is_public } = visibilitySchema.parse(req.body);
+  const { data, error } = await req.db.from(table).update({ is_public }).eq('id', id).eq('user_id', req.user.id).select(columns).maybeSingle();
+  if (error) onError(error);
+  if (!data) throw new HttpError(404, `${label} not found.`);
+  res.json(data);
+}
+
+function countByUser(rows) {
+  const counts = new Map();
+  for (const row of rows || []) counts.set(row.user_id, (counts.get(row.user_id) || 0) + 1);
+  return counts;
+}
 
 export function createApp({ serverless = false, serveFrontend = true } = {}) {
   const app = express();
@@ -52,13 +105,84 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     const missing = ['SUPABASE_URL', 'SUPABASE_PUBLISHABLE_KEY'].filter(key => !process.env[key]);
     if (missing.length) return res.status(503).json({ error: `Server configuration is missing ${missing.join(', ')}. Add these environment variables in your hosting project settings and redeploy.` });
     res.json({
-    supabaseUrl: process.env.SUPABASE_URL || '',
-    supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || '',
-    compilerConfigured: Boolean(process.env.ONLINECOMPILER_API_KEY), languages: LANGUAGES,
-    stressMode: serverless ? 'stepped' : 'background',
+      supabaseUrl: process.env.SUPABASE_URL || '',
+      supabasePublishableKey: process.env.SUPABASE_PUBLISHABLE_KEY || '',
+      compilerConfigured: Boolean(process.env.ONLINECOMPILER_API_KEY), languages: LANGUAGES,
+      stressMode: serverless ? 'stepped' : 'background',
     });
   });
   app.use('/api', rateLimit({ windowMs: 60000, limit: 150, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many requests. Please wait a minute.' } }));
+
+  // Public community profiles & activity endpoints (guest-accessible, strictly read-only on public fields).
+  app.get('/api/public/profiles', asyncRoute(async (req, res) => {
+    const { search, page, pageSize } = publicProfilesQuerySchema.parse(req.query);
+    const db = client();
+    let query = db.from('profiles').select('id,username,created_at', { count: 'exact' });
+    if (search) query = query.ilike('username', `%${escapeLike(search)}%`);
+    const offset = (page - 1) * pageSize;
+    const { data: profiles, count, error } = await query.order('created_at', { ascending: false }).order('id', { ascending: false }).range(offset, offset + pageSize - 1);
+    if (error) communityDbError(error);
+    const list = profiles || [];
+    const ids = list.map(p => p.id);
+    let solCounts = new Map();
+    let tplCounts = new Map();
+    let wbCounts = new Map();
+    let actCounts = new Map();
+    if (ids.length) {
+      const since = new Date(Date.now() - 365 * 86_400_000).toISOString();
+      const [solRes, tplRes, wbRes, actRes] = await Promise.all([
+        db.from('solutions').select('user_id').in('user_id', ids).eq('is_public', true).limit(5000),
+        db.from('code_templates').select('user_id').in('user_id', ids).eq('is_public', true).limit(5000),
+        db.from('whiteboards').select('user_id').in('user_id', ids).eq('is_public', true).limit(5000),
+        db.from('activity_events').select('user_id').in('user_id', ids).gte('created_at', since).limit(10000),
+      ]);
+      for (const r of [solRes, tplRes, wbRes, actRes]) if (r.error) communityDbError(r.error);
+      solCounts = countByUser(solRes.data);
+      tplCounts = countByUser(tplRes.data);
+      wbCounts = countByUser(wbRes.data);
+      actCounts = countByUser(actRes.data);
+    }
+    const items = list.map(p => ({
+      id: p.id,
+      username: p.username,
+      created_at: p.created_at,
+      stats: {
+        publicSolutions: solCounts.get(p.id) || 0,
+        publicTemplates: tplCounts.get(p.id) || 0,
+        publicWhiteboards: wbCounts.get(p.id) || 0,
+        recentActivity: actCounts.get(p.id) || 0,
+      },
+    }));
+    res.json({ items, total: count || 0, page, pageSize, hasMore: offset + list.length < (count || 0) });
+  }));
+
+  app.get('/api/public/profiles/:username', asyncRoute(async (req, res) => {
+    const { year, tzOffset } = heatmapQuerySchema.parse(req.query);
+    const db = client();
+    const profile = await findPublicProfile(db, req.params.username);
+    const [actRes, solRes, tplRes, wbRes] = await Promise.all([
+      db.from('activity_events').select('event_type,created_at').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(20000),
+      db.from('solutions').select('id,title,language,is_public,created_at,updated_at').eq('user_id', profile.id).eq('is_public', true).order('updated_at', { ascending: false }).limit(100),
+      db.from('code_templates').select(TEMPLATE_COLS).eq('user_id', profile.id).eq('is_public', true).order('updated_at', { ascending: false }).limit(100),
+      db.from('whiteboards').select('id,title,is_public,created_at,updated_at').eq('user_id', profile.id).eq('is_public', true).order('updated_at', { ascending: false }).limit(100),
+    ]);
+    for (const r of [actRes, solRes, tplRes, wbRes]) if (r.error) communityDbError(r.error);
+    res.json({
+      profile,
+      heatmap: buildHeatmap(actRes.data || [], { year, tzOffset }),
+      solutions: solRes.data || [],
+      templates: tplRes.data || [],
+      whiteboards: wbRes.data || [],
+    });
+  }));
+
+  app.get('/api/public/profiles/:username/solutions/:id', asyncRoute((req, res) =>
+    readPublicItem(req, res, 'solutions', 'id,title,language,code,input,is_public,created_at,updated_at', 'Solution')));
+  app.get('/api/public/profiles/:username/templates/:id', asyncRoute((req, res) =>
+    readPublicItem(req, res, 'code_templates', TEMPLATE_DETAIL_COLS, 'Template')));
+  app.get('/api/public/profiles/:username/whiteboards/:id', asyncRoute((req, res) =>
+    readPublicItem(req, res, 'whiteboards', 'id,title,document,is_public,created_at,updated_at', 'Whiteboard')));
+
   app.use('/api', auth);
   const runLimiter = rateLimit({ windowMs: 60000, limit: 20, keyGenerator: req => req.user.id, message: { error: 'You can run code 20 times a minute. Please wait.' } });
   app.post('/api/run', runLimiter, asyncRoute(async (req, res) => {
@@ -70,8 +194,15 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     const controller = new AbortController();
     const onClose = () => { if (!res.writableEnded) controller.abort(); };
     res.on('close', onClose);
-    try { res.json(await execute(data, data.input, data.timeLimit, controller.signal)); }
-    finally { res.off('close', onClose); activeRuns.set(userId, Math.max(0, (activeRuns.get(userId) || 1) - 1)); if (!activeRuns.get(userId)) activeRuns.delete(userId); }
+    try {
+      const result = await execute(data, data.input, data.timeLimit, controller.signal);
+      await safeRecordActivity(req.db, userId, 'run');
+      res.json(result);
+    } finally {
+      res.off('close', onClose);
+      activeRuns.set(userId, Math.max(0, (activeRuns.get(userId) || 1) - 1));
+      if (!activeRuns.get(userId)) activeRuns.delete(userId);
+    }
   }));
   app.post('/api/stress/step', rateLimit({ windowMs: 60000, limit: 60, keyGenerator: req => req.user.id, message: { error: 'Stress testing is limited to 60 cases a minute. Please wait before continuing.' } }), asyncRoute(async (req, res) => {
     const { config, iteration } = stressStepSchema.parse(req.body);
@@ -113,16 +244,25 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     try { const job = ownedJob(req); if (job.status === 'running') { job.controller.abort(); job.status = 'cancelled'; job.finishedAt = Date.now(); } res.json(publicJob(job)); } catch (e) { next(e); }
   });
   app.get('/api/profile', asyncRoute(async (req, res) => {
-    const { data, error } = await req.db.from('profiles').select('*').eq('id', req.user.id).maybeSingle();
-    if (error) dbError(error);
-    res.json(data);
+    try { res.json(await ensureProfile(req.db, req.user)); }
+    catch (error) { dbError(error); }
+  }));
+  app.get('/api/account/heatmap', asyncRoute(async (req, res) => {
+    const { year, tzOffset } = heatmapQuerySchema.parse(req.query);
+    let profile;
+    try { profile = await ensureProfile(req.db, req.user); }
+    catch (error) { dbError(error); }
+    const { data, error } = await req.db.from('activity_events').select('event_type,created_at').eq('user_id', req.user.id).order('created_at', { ascending: false }).limit(20000);
+    if (error) communityDbError(error);
+    res.json({ profile, heatmap: buildHeatmap(data || [], { year, tzOffset }) });
   }));
   app.get('/api/whiteboards', asyncRoute(async (req, res) => {
-    const { data, error } = await req.db.from('whiteboards').select('id,title,updated_at').eq('user_id', req.user.id).order('updated_at', { ascending: false }).limit(100);
-    if (error) dbError(error); res.json(data);
+    const { data, error } = await req.db.from('whiteboards').select('id,title,is_public,updated_at').eq('user_id', req.user.id).order('updated_at', { ascending: false }).limit(100);
+    if (error) columnDbError(error); res.json(data);
   }));
   app.get('/api/whiteboards/:id', asyncRoute(async (req, res) => {
-    const { data, error } = await req.db.from('whiteboards').select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    const id = uuidSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('whiteboards').select('*').eq('id', id).eq('user_id', req.user.id).maybeSingle();
     if (error) dbError(error); if (!data) throw new HttpError(404, 'Whiteboard not found.'); res.json(data);
   }));
   app.post('/api/whiteboards', asyncRoute(async (req, res) => {
@@ -130,10 +270,13 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     const row = { ...fields, user_id: req.user.id };
     const query = id ? req.db.from('whiteboards').update(row).eq('id', id).eq('user_id', req.user.id) : req.db.from('whiteboards').insert(row);
     const { data, error } = await query.select().maybeSingle();
-    if (error) dbError(error); if (!data) throw new HttpError(404, 'Whiteboard not found.'); res.status(id ? 200 : 201).json(data);
+    if (error) columnDbError(error); if (!data) throw new HttpError(404, 'Whiteboard not found.'); res.status(id ? 200 : 201).json(data);
   }));
+  app.patch('/api/whiteboards/:id/visibility', asyncRoute((req, res) =>
+    toggleVisibility(req, res, 'whiteboards', 'id,title,is_public,updated_at', 'Whiteboard', columnDbError)));
   app.delete('/api/whiteboards/:id', asyncRoute(async (req, res) => {
-    const { error } = await req.db.from('whiteboards').delete().eq('id', req.params.id).eq('user_id', req.user.id);
+    const id = uuidSchema.parse(req.params.id);
+    const { error } = await req.db.from('whiteboards').delete().eq('id', id).eq('user_id', req.user.id);
     if (error) dbError(error); res.status(204).end();
   }));
   app.patch('/api/profile', asyncRoute(async (req, res) => {
@@ -142,18 +285,17 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     if (error) dbError(error); res.json(data);
   }));
   app.get('/api/solutions', asyncRoute(async (req, res) => {
-    const { data, error } = await req.db.from('solutions').select('id,title,language,updated_at').eq('user_id', req.user.id).order('updated_at', { ascending: false }).limit(100);
-    if (error) dbError(error); res.json(data);
+    const { data, error } = await req.db.from('solutions').select('id,title,language,is_public,updated_at').eq('user_id', req.user.id).order('updated_at', { ascending: false }).limit(100);
+    if (error) columnDbError(error); res.json(data);
   }));
   app.get('/api/templates', asyncRoute(async (req, res) => {
     const filters = templateQuerySchema.parse(req.query);
     let query = req.db.from('code_templates')
-      .select('id,title,description,language,category,tags,created_at,updated_at', { count: 'exact' })
+      .select(TEMPLATE_COLS, { count: 'exact' })
       .eq('user_id', req.user.id);
     if (filters.search) {
       // Use a single parameterized filter; never interpolate user input into .or().
-      const search = filters.search.replace(/[\\%_]/g, character => `\\${character}`);
-      query = query.ilike('search_text', `%${search}%`);
+      query = query.ilike('search_text', `%${escapeLike(filters.search)}%`);
     }
     if (filters.language) query = query.eq('language', filters.language);
     if (filters.category) query = query.eq('category', filters.category);
@@ -168,28 +310,31 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
   }));
   app.get('/api/templates/:id', asyncRoute(async (req, res) => {
     const id = templateIdSchema.parse(req.params.id);
-    const { data, error } = await req.db.from('code_templates').select('id,title,description,language,category,tags,code,created_at,updated_at').eq('id', id).eq('user_id', req.user.id).maybeSingle();
+    const { data, error } = await req.db.from('code_templates').select(TEMPLATE_DETAIL_COLS).eq('id', id).eq('user_id', req.user.id).maybeSingle();
     if (error) templateDbError(error); if (!data) throw new HttpError(404, 'Template not found.'); res.json(data);
   }));
   app.post('/api/templates', asyncRoute(async (req, res) => {
     const fields = templateSchema.parse(req.body);
     const { data, error } = await req.db.from('code_templates').insert({ ...fields, user_id: req.user.id })
-      .select('id,title,description,language,category,tags,code,created_at,updated_at').single();
+      .select(TEMPLATE_DETAIL_COLS).single();
     if (error) templateDbError(error); res.status(201).json(data);
   }));
   app.patch('/api/templates/:id', asyncRoute(async (req, res) => {
     const id = templateIdSchema.parse(req.params.id), fields = templateSchema.parse(req.body);
     const { data, error } = await req.db.from('code_templates').update(fields).eq('id', id).eq('user_id', req.user.id)
-      .select('id,title,description,language,category,tags,code,created_at,updated_at').maybeSingle();
+      .select(TEMPLATE_DETAIL_COLS).maybeSingle();
     if (error) templateDbError(error); if (!data) throw new HttpError(404, 'Template not found.'); res.json(data);
   }));
+  app.patch('/api/templates/:id/visibility', asyncRoute((req, res) =>
+    toggleVisibility(req, res, 'code_templates', TEMPLATE_COLS, 'Template', templateDbError)));
   app.delete('/api/templates/:id', asyncRoute(async (req, res) => {
     const id = templateIdSchema.parse(req.params.id);
     const { data, error } = await req.db.from('code_templates').delete().eq('id', id).eq('user_id', req.user.id).select('id').maybeSingle();
     if (error) templateDbError(error); if (!data) throw new HttpError(404, 'Template not found.'); res.status(204).end();
   }));
   app.get('/api/solutions/:id', asyncRoute(async (req, res) => {
-    const { data, error } = await req.db.from('solutions').select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    const id = uuidSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('solutions').select('*').eq('id', id).eq('user_id', req.user.id).maybeSingle();
     if (error) dbError(error); if (!data) throw new HttpError(404, 'Solution not found.'); res.json(data);
   }));
   app.post('/api/solutions', asyncRoute(async (req, res) => {
@@ -197,10 +342,13 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     const row = { ...fields, user_id: req.user.id };
     const query = id ? req.db.from('solutions').update(row).eq('id', id).eq('user_id', req.user.id) : req.db.from('solutions').insert(row);
     const { data, error } = await query.select().maybeSingle();
-    if (error) dbError(error); if (!data) throw new HttpError(404, 'Solution not found.'); res.status(id ? 200 : 201).json(data);
+    if (error) columnDbError(error); if (!data) throw new HttpError(404, 'Solution not found.'); res.status(id ? 200 : 201).json(data);
   }));
+  app.patch('/api/solutions/:id/visibility', asyncRoute((req, res) =>
+    toggleVisibility(req, res, 'solutions', 'id,title,language,is_public,updated_at', 'Solution', columnDbError)));
   app.delete('/api/solutions/:id', asyncRoute(async (req, res) => {
-    const { error } = await req.db.from('solutions').delete().eq('id', req.params.id).eq('user_id', req.user.id);
+    const id = uuidSchema.parse(req.params.id);
+    const { error } = await req.db.from('solutions').delete().eq('id', id).eq('user_id', req.user.id);
     if (error) dbError(error); res.status(204).end();
   }));
   app.post('/api/stress/:id/save', asyncRoute(async (req, res) => {
@@ -214,7 +362,8 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     if (error) dbError(error); res.json(data);
   }));
   app.get('/api/history/:id', asyncRoute(async (req, res) => {
-    const { data, error } = await req.db.from('stress_runs').select('*').eq('id', req.params.id).eq('user_id', req.user.id).maybeSingle();
+    const id = uuidSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('stress_runs').select('*').eq('id', id).eq('user_id', req.user.id).maybeSingle();
     if (error) dbError(error); if (!data) throw new HttpError(404, 'Saved test not found.'); res.json(data);
   }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));

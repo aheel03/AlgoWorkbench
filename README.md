@@ -25,7 +25,7 @@ The supplied credentials are already configured in the local, ignored `.env`. Fo
 
 ## One-time Supabase setup
 
-1. Open the SQL Editor for your Supabase project and run **[supabase/schema.sql](supabase/schema.sql)**. This creates `profiles`, `solutions`, `stress_runs`, `whiteboards`, and `code_templates`, along with indexes and row-level security policies. It is safe to run again. For an existing installation, apply any missing incremental migrations: [whiteboard saves](supabase/migrations/20261123_whiteboards.sql) and [Template Vault](supabase/migrations/20261208_code_templates.sql).
+1. Open the SQL Editor for your Supabase project and run **[supabase/schema.sql](supabase/schema.sql)**. This creates `profiles`, `solutions`, `stress_runs`, `whiteboards`, `code_templates`, and `activity_events`, along with indexes, triggers, and row-level security policies. It is safe to run again. For an existing installation, apply any missing incremental migrations: [whiteboard saves](supabase/migrations/20261123_whiteboards.sql), [Template Vault](supabase/migrations/20261208_code_templates.sql), and [public profiles & activity heatmap](supabase/migrations/20261209_public_profiles_and_heatmap.sql).
 2. In **Authentication → URL Configuration**, set Site URL to `http://localhost:5173` and add `http://localhost:5173` and `http://127.0.0.1:5173` to Redirect URLs. Add your deployed URL before deployment.
 3. Email registration is enabled in the supplied project and **email confirmation is required**. New users must follow the confirmation email before signing in. Account creation uses Supabase Auth directly; no custom schema is needed for authentication itself.
 
@@ -57,7 +57,8 @@ This diagnostic sends no emails and creates no accounts. It deliberately uses an
 
 ## Features
 
-- **Accounts:** email/password sign-up, confirmation-aware feedback, sign-in/out, persistent sessions, editable unique usernames, and private account data.
+- **Accounts & Public Profiles:** email/password sign-up, confirmation-aware feedback, sign-in/out, persistent sessions, editable unique usernames, auto-provisioned public profiles at `/u/<username>`, a **Community** directory at `/community`, and a GitHub-like activity heatmap tracking every code run, stress save, code save, and whiteboard save.
+- **Visibility Controls:** saved IDE solutions, templates, and whiteboards are public by default unless marked **Private** in the editor/save dialog or list views. Public items appear on `/u/<username>` with read-only previews and copy/open-in-workspace actions.
 - **IDE:** CodeMirror editor with syntax highlighting, autocomplete, indentation, search, undo, code folding, custom stdin, stdout/stderr, execution status, runtime and memory metrics, local drafts, account saves, reopening/deleting saved solutions, and source downloads. `Ctrl+Enter` runs; `Ctrl+S` saves.
 - **Languages:** C++20, Python 3, Java, JavaScript, and C. All compilation happens in OnlineCompiler.io's remote sandbox. Programs are never executed on the application server.
 - **Stress Lab:** separate languages for reference and optimized solutions; seeded integer-array and pair generators; custom generator programs; whitespace-token or exact comparison; up to 50 test cases; per-program execution limits; live progress; cancellation; first counterexample with actual outputs/errors; input and JSON downloads; saved run history. Results survive browser refresh, and active jobs reconnect while the server retains them.
@@ -194,7 +195,8 @@ The Node server serves the compiled frontend and API together at **http://localh
 
 ```text
 src/                  React + TypeScript UI and CodeMirror editor
-server/app.js         Authenticated HTTP API, quotas, persistence, static serving
+server/app.js         HTTP API, public profile routes, quotas, persistence, static serving
+server/activity.js    Activity heatmap aggregation and profile provisioning helpers
 server/compiler.js    OnlineCompiler.io adapter and response normalization
 server/stress.js      Seeded generators and cancellable comparison jobs
 server/validation.js  Shared server input schemas and compiler identifiers

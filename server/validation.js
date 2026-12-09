@@ -65,10 +65,12 @@ export const stressReportSchema = z.object({ config: stressSchema, result: stres
 export const solutionSchema = z.object({
   id: z.string().uuid().optional(), title: z.string().trim().min(1).max(100),
   language, code: source, input: z.string().max(64000).default(''),
+  is_public: z.boolean().optional(),
 });
 export const profileSchema = z.object({ username: z.string().trim().min(3).max(24).regex(/^[a-zA-Z0-9_]+$/, 'Use letters, numbers, and underscores.') });
 export const whiteboardSchema = z.object({
   id: z.string().uuid().optional(), title: z.string().trim().min(1).max(100), document: boardDocumentSchema,
+  is_public: z.boolean().optional(),
 });
 export const templateSchema = z.object({
   title: z.string().trim().min(1, 'Enter a template name.').max(100),
@@ -78,6 +80,7 @@ export const templateSchema = z.object({
   tags: z.array(z.string().trim().min(1).max(24)).max(8).default([])
     .transform(tags => [...new Set(tags.map(tag => tag.toLowerCase()))]),
   code: source.refine(value => value.trim().length > 0, 'Enter some template code.'),
+  is_public: z.boolean().optional(),
 });
 export const templateQuerySchema = z.object({
   search: z.string().trim().max(200).default(''),
@@ -88,3 +91,15 @@ export const templateQuerySchema = z.object({
   pageSize: z.coerce.number().int().min(1).max(50).default(12),
 });
 export const templateIdSchema = z.string().uuid('Invalid template ID.');
+export const uuidSchema = z.string().uuid('Invalid record ID.');
+export const visibilitySchema = z.object({ is_public: z.boolean() });
+export const usernameParamSchema = z.string().trim().min(3, 'Invalid username.').max(24, 'Invalid username.').regex(/^[a-zA-Z0-9_]+$/, 'Invalid username.');
+export const publicProfilesQuerySchema = z.object({
+  search: z.string().trim().max(50).default(''),
+  page: z.coerce.number().int().min(1).max(1000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(40).default(18),
+});
+export const heatmapQuerySchema = z.object({
+  year: z.coerce.number().int().min(2020).max(2100).optional(),
+  tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
+});
