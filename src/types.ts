@@ -56,6 +56,7 @@ export type PublicProfileSummary = PublicProfile & {
     publicSolutions: number;
     publicTemplates: number;
     publicWhiteboards: number;
+    publicPosts: number;
     recentActivity: number;
   };
 };
@@ -63,12 +64,45 @@ export type PublicProfilesPage = { items: PublicProfileSummary[]; total: number;
 export type PublicSolutionMeta = { id: string; title: string; language: Language; is_public: boolean; created_at: string; updated_at: string };
 export type PublicTemplateMeta = TemplateItem & { is_public: boolean };
 export type PublicWhiteboardMeta = { id: string; title: string; is_public: boolean; created_at: string; updated_at: string };
+export type ForumPostType = 'query' | 'blog';
+export type ForumAuthor = { id: string; username: string };
+export type ForumPostMeta = {
+  id: string;
+  post_type: ForumPostType;
+  topic: string;
+  title: string;
+  excerpt?: string;
+  tags: string[];
+  upvote_count: number;
+  comment_count: number;
+  viewer_has_upvoted?: boolean;
+  author?: ForumAuthor;
+  created_at: string;
+  updated_at: string;
+};
+export type ForumPostDetail = Omit<ForumPostMeta, 'excerpt'> & {
+  body: string;
+  author: ForumAuthor;
+  viewer_has_upvoted: boolean;
+};
+export type ForumPostPage = { items: ForumPostMeta[]; total: number; page: number; pageSize: number; hasMore: boolean };
+export type ForumComment = {
+  id: string;
+  post_id: string;
+  parent_id: string | null;
+  body: string;
+  author: ForumAuthor;
+  created_at: string;
+  updated_at: string;
+};
+export type ForumPostThreadResponse = { post: ForumPostDetail; comments: ForumComment[] };
 export type PublicProfileResponse = {
   profile: PublicProfile;
   heatmap: HeatmapData;
   solutions: PublicSolutionMeta[];
   templates: PublicTemplateMeta[];
   whiteboards: PublicWhiteboardMeta[];
+  posts: ForumPostMeta[];
 };
 export type PublicSolutionDetail = PublicSolutionMeta & { code: string; input: string };
 export type PublicTemplateDetail = CodeTemplate & { is_public: boolean };

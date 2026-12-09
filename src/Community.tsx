@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Users, Search, RefreshCw, LoaderCircle, ChevronLeft, ChevronRight, FileCode2, BookMarked, PanelsTopLeft, Activity, ArrowRight } from 'lucide-react';
+import { Users, Search, RefreshCw, LoaderCircle, ChevronLeft, ChevronRight, FileCode2, BookMarked, PanelsTopLeft, Activity, ArrowRight, MessageSquare } from 'lucide-react';
 import { ErrorBox } from './components';
 import { api, errorMessage } from './lib';
 import type { AppContext, PublicProfilesPage } from './types';
@@ -94,6 +94,7 @@ export function Community({ ctx, active, onOpenProfile }: {
                 </div>
                 <div className="community-card-stats">
                   <span><Activity size={13} className="accent" /> {item.stats.recentActivity} active</span>
+                  <span><MessageSquare size={13} className="accent" /> {item.stats.publicPosts ?? 0} posts</span>
                   <span><FileCode2 size={13} /> {item.stats.publicSolutions} solutions</span>
                   <span><BookMarked size={13} /> {item.stats.publicTemplates} templates</span>
                   <span><PanelsTopLeft size={13} className="purple-text" /> {item.stats.publicWhiteboards} boards</span>
