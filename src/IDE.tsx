@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import { Play, Save, Download, RotateCcw, Terminal, CornerDownLeft, LoaderCircle, FileCode2, Check, Clock3, Cpu, Square, BookMarked } from 'lucide-react';
-import { Editor, LanguageSelect, CopyButton, Modal, ErrorBox, Dino } from './components';
+import { Editor, LanguageSelect, CopyButton, Modal, ErrorBox, Dino, VisibilityToggle } from './components';
 import { api, download, errorMessage, extensions, starters } from './lib';
 import type { AppContext, RunResult, Solution } from './types';
 
 export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, active }: { ctx: AppContext; solution: Solution; setSolution: (s: Solution) => void; onSaved: () => void; onSaveTemplate: () => void; active: boolean }) {
   const [result, setResult] = useState<RunResult | null>(null); const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null); const [saveModal, setSaveModal] = useState(false); const [resetModal, setResetModal] = useState(false);
-  const [title, setTitle] = useState(solution.title); const [saving, setSaving] = useState(false); const [outputTab, setOutputTab] = useState<'output' | 'errors'>('output');
+  const [title, setTitle] = useState(solution.title); const [isPublic, setIsPublic] = useState(solution.is_public ?? true); const [saving, setSaving] = useState(false); const [outputTab, setOutputTab] = useState<'output' | 'errors'>('output');
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   async function run() {
@@ -18,10 +18,10 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
     catch (e) { if (!abort.current?.signal.aborted) setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
-  function showSave() { if (!ctx.requireAuth()) return; setTitle(solution.title); setError(null); setSaveModal(true); }
+  function showSave() { if (!ctx.requireAuth()) return; setTitle(solution.title); setIsPublic(solution.is_public ?? true); setError(null); setSaveModal(true); }
   async function save() {
     setSaving(true); setError(null);
-    try { const saved = await api<Solution>(ctx, '/solutions', { method: 'POST', body: JSON.stringify({ ...solution, title }) }); setSolution(saved); onSaved(); setSaveModal(false); ctx.notify('Solution saved to your account.'); }
+    try { const saved = await api<Solution>(ctx, '/solutions', { method: 'POST', body: JSON.stringify({ ...solution, title, is_public: isPublic }) }); setSolution(saved); onSaved(); setSaveModal(false); ctx.notify('Solution saved to your account.'); }
     catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
   }
   useEffect(() => {
@@ -52,7 +52,7 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
     {!saveModal && <ErrorBox message={error} />}
     <div className="run-bar"><div className="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd><span>to run your code</span></div><div className="actions"><button className="button secondary ide-template-action" onClick={onSaveTemplate} disabled={!solution.code.trim()}><BookMarked size={15} /> Save as template</button>{busy && <button className="button secondary" onClick={() => abort.current?.abort()}><Square size={13} /> Stop</button>}<button className="button primary run-button" disabled={busy} onClick={() => void run()}>{busy ? <LoaderCircle size={16} className="spin" /> : <Play size={15} fill="currentColor" />}{busy ? 'Running…' : 'Run code'}</button></div></div>
     <div className="tip-banner"><Dino /><div><div className="eyebrow">TESTING</div><h3>Stress testing</h3><p>Compare a solution against a reference implementation on generated inputs.</p></div><span className="pixel-decoration" aria-hidden="true">+ +<br />+ +</span></div>
-    {saveModal && <Modal title="Save your solution" onClose={() => setSaveModal(false)}><form className="form-stack" onSubmit={e => { e.preventDefault(); void save(); }}><p className="muted">Keep this solution in your account and pick up where you left off, on any device.</p><label>Solution name<input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} required /></label><ErrorBox message={error} /><button className="button primary full" disabled={saving}>{saving ? 'Saving…' : 'Save solution'}</button></form></Modal>}
+    {saveModal && <Modal title="Save your solution" onClose={() => setSaveModal(false)}><form className="form-stack" onSubmit={e => { e.preventDefault(); void save(); }}><p className="muted">Keep this solution in your account and pick up where you left off, on any device.</p><label>Solution name<input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} required /></label><div className="visibility-row"><span><strong>Visibility</strong><small>{isPublic ? 'Visible on your public profile' : 'Hidden from other users'}</small></span><VisibilityToggle isPublic={isPublic} onToggle={() => setIsPublic(v => !v)} itemName="solution" /></div><ErrorBox message={error} /><button className="button primary full" disabled={saving}>{saving ? 'Saving…' : 'Save solution'}</button></form></Modal>}
     {resetModal && <Modal title="Reset this file?" onClose={() => setResetModal(false)}><p className="muted">This replaces the current code with the starter for {solution.language}. Save or export your work first if you need it.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setResetModal(false)}>Keep editing</button><button className="button primary" onClick={() => { setSolution({ ...solution, id: undefined, code: starters[solution.language] }); setResult(null); setResetModal(false); }}>Reset file</button></div></Modal>}
   </div>;
 }

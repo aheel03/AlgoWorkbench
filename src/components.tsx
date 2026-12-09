@@ -1,12 +1,11 @@
-import { useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { java } from '@codemirror/lang-java';
 import { javascript } from '@codemirror/lang-javascript';
 import { oneDark } from '@codemirror/theme-one-dark';
-import { X, Copy, Check } from 'lucide-react';
-import { useState } from 'react';
+import { X, Copy, Check, Globe, Lock } from 'lucide-react';
 import type { Language } from './types';
 import { languageNames } from './lib';
 import { useTheme } from './theme';
@@ -14,10 +13,29 @@ import { useTheme } from './theme';
 export function LanguageSelect({ value, onChange, label = 'Programming language' }: { value: Language; onChange: (l: Language) => void; label?: string }) {
   return <select aria-label={label} value={value} onChange={e => onChange(e.target.value as Language)}>{Object.entries(languageNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
 }
-export function Editor({ code, language, onChange, height = '440px', label = 'Source code' }: { code: string; language: Language; onChange: (v: string) => void; height?: string; label?: string }) {
+export function Editor({ code, language, onChange, height = '440px', label = 'Source code', readOnly = false }: { code: string; language: Language; onChange?: (v: string) => void; height?: string; label?: string; readOnly?: boolean }) {
   const { theme } = useTheme();
   const extension = language === 'python' ? python() : language === 'java' ? java() : language === 'javascript' ? javascript() : cpp();
-  return <CodeMirror aria-label={label} value={code} height={height} theme={theme === 'dark' ? oneDark : 'light'} extensions={[extension]} onChange={onChange} basicSetup={{ foldGutter: true, highlightActiveLine: true, autocompletion: true, tabSize: 4 }} indentWithTab />;
+  return <CodeMirror aria-label={label} value={code} height={height} theme={theme === 'dark' ? oneDark : 'light'} extensions={[extension]} readOnly={readOnly} editable={!readOnly} onChange={onChange} basicSetup={{ foldGutter: true, highlightActiveLine: !readOnly, autocompletion: !readOnly, tabSize: 4 }} indentWithTab={!readOnly} />;
+}
+export function VisibilityToggle({ isPublic, onToggle, disabled = false, itemName = 'item', compact = false }: {
+  isPublic: boolean; onToggle: () => void; disabled?: boolean; itemName?: string; compact?: boolean;
+}) {
+  const label = isPublic ? `Make ${itemName} private` : `Make ${itemName} public`;
+  return (
+    <button
+      type="button"
+      className={`visibility-pill ${isPublic ? 'public' : 'private'} ${compact ? 'compact' : ''}`}
+      aria-label={label}
+      aria-pressed={isPublic}
+      title={isPublic ? 'Public — visible on your profile. Click to make private.' : 'Private — only visible to you. Click to make public.'}
+      disabled={disabled}
+      onClick={onToggle}
+    >
+      {isPublic ? <Globe size={13} /> : <Lock size={13} />}
+      <span>{isPublic ? 'Public' : 'Private'}</span>
+    </button>
+  );
 }
 export function Modal({ title, children, onClose, wide = false }: { title: string; children: ReactNode; onClose: () => void; wide?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);

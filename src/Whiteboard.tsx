@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { MousePointer2, Pencil, Eraser, Square, Circle, Minus, MoveUpRight, Type, Hand, Undo2, Redo2, Trash2, Copy, ZoomIn, ZoomOut, Scan, Save, FolderOpen, FilePlus2, Download, Upload, Grid2X2, Check, LoaderCircle } from 'lucide-react';
-import { boardDocumentSchema, emptyDocument, elementBounds, sceneBounds, pickElement, arrowHead, makeElement, makePreset, serializeSvg, MAX_ELEMENTS, GRID_SIZE, type BoardDocument, type BoardElement, type ElementType, type Point } from '../shared/whiteboard.js';
-import { ErrorBox, Modal } from './components';
+import { boardDocumentSchema, emptyDocument, elementBounds, sceneBounds, pickElement, makeElement, makePreset, serializeSvg, MAX_ELEMENTS, GRID_SIZE, type BoardDocument, type BoardElement, type ElementType, type Point } from '../shared/whiteboard.js';
+import { ElementView } from './BoardPreview';
+import { ErrorBox, Modal, VisibilityToggle } from './components';
 import { api, download, errorMessage } from './lib';
 import { useTheme } from './theme';
 import type { AppContext } from './types';
@@ -9,9 +10,9 @@ import './whiteboard.css';
 
 type Tool = ElementType | 'select' | 'eraser' | 'pan';
 type View = { x: number; y: number; zoom: number };
-type Draft = { id?: string; title: string; document: BoardDocument; view: View };
-type SavedBoard = { id: string; title: string; document: BoardDocument; updated_at: string };
-type BoardItem = Pick<SavedBoard, 'id' | 'title' | 'updated_at'>;
+type Draft = { id?: string; title: string; document: BoardDocument; view: View; is_public: boolean };
+type SavedBoard = { id: string; title: string; document: BoardDocument; is_public?: boolean; updated_at: string };
+type BoardItem = Pick<SavedBoard, 'id' | 'title' | 'is_public' | 'updated_at'>;
 type Gesture = { kind: 'draw' | 'move' | 'pan' | 'erase'; pointerId: number; start: Point; before: BoardDocument; element?: BoardElement; original?: BoardElement; view: View; removed: Set<string> };
 const defaultView = { x: 0, y: 0, zoom: 1 };
 const tools = [
@@ -31,28 +32,26 @@ const snapped = (value: number) => Math.round(value / GRID_SIZE) * GRID_SIZE;
 const signature = (draft: Pick<Draft, 'title' | 'document'>) => JSON.stringify([draft.title, draft.document]);
 
 function loadDraft(owner: string): Draft {
-  const fallback: Draft = { title: 'Untitled board', document: emptyDocument(), view: defaultView };
+  const fallback: Draft = { title: 'Untitled board', document: emptyDocument(), view: defaultView, is_public: true };
   try {
     const value = JSON.parse(localStorage.getItem(`awb-whiteboard-${owner}`) || 'null');
     if (!value) return fallback;
     const parsed = boardDocumentSchema.safeParse(value.document);
     if (!parsed.success) return fallback;
     const view = value.view;
-    return { id: typeof value.id === 'string' ? value.id : undefined, title: typeof value.title === 'string' ? value.title.slice(0, 100) : fallback.title, document: parsed.data, view: view && [view.x, view.y, view.zoom].every(Number.isFinite) ? { x: view.x, y: view.y, zoom: Math.min(3, Math.max(0.2, view.zoom)) } : defaultView };
+    return {
+      id: typeof value.id === 'string' ? value.id : undefined,
+      title: typeof value.title === 'string' ? value.title.slice(0, 100) : fallback.title,
+      document: parsed.data,
+      view: view && [view.x, view.y, view.zoom].every(Number.isFinite) ? { x: view.x, y: view.y, zoom: Math.min(3, Math.max(0.2, view.zoom)) } : defaultView,
+      is_public: typeof value.is_public === 'boolean' ? value.is_public : true,
+    };
   } catch { return fallback; }
 }
 
-function ElementView({ element: e }: { element: BoardElement }) {
-  const b = elementBounds(e);
-  const style = { stroke: e.color, strokeWidth: e.strokeWidth, fill: e.fill, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const };
-  if (e.type === 'text') return <text fill={e.color} fontFamily="monospace" fontSize={e.fontSize}>{e.text.split('\n').map((line, i) => <tspan key={i} x={e.x} y={e.y + e.fontSize + i * e.fontSize * 1.35}>{line || ' '}</tspan>)}</text>;
-  if (e.type === 'pen') return e.points.length === 1 ? <circle cx={e.x + e.points[0].x} cy={e.y + e.points[0].y} r={e.strokeWidth / 2} fill={e.color} /> : <polyline points={e.points.map(p => `${p.x + e.x},${p.y + e.y}`).join(' ')} {...style} fill="none" />;
-  if (e.type === 'rectangle') return <rect x={b.x} y={b.y} width={b.width} height={b.height} {...style} />;
-  if (e.type === 'ellipse') return <ellipse cx={b.x + b.width / 2} cy={b.y + b.height / 2} rx={b.width / 2} ry={b.height / 2} {...style} />;
-  return <><line x1={e.x} y1={e.y} x2={e.x + e.width} y2={e.y + e.height} {...style} />{e.type === 'arrow' && <polyline points={arrowHead(e)} {...style} fill="none" />}</>;
-}
-
-export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }) {
+export function Whiteboard({ ctx, active, incoming, onIncomingHandled }: {
+  ctx: AppContext; active: boolean; incoming?: { title: string; document: BoardDocument } | null; onIncomingHandled?: () => void;
+}) {
   const { theme } = useTheme();
   const [draft, setDraft] = useState<Draft>(() => loadDraft(ctx.owner));
   const [tool, setTool] = useState<Tool>('pen');
@@ -72,6 +71,7 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
   const [boardsOpen, setBoardsOpen] = useState(false);
   const [boards, setBoards] = useState<BoardItem[]>([]);
   const [loading, setLoading] = useState(false);
+  const [togglingId, setTogglingId] = useState<string | null>(null);
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [clearOpen, setClearOpen] = useState(false);
   const [pendingReplace, setPendingReplace] = useState<(() => void) | null>(null);
@@ -251,6 +251,12 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
   function replace(action: () => void) {
     if (board.elements.length && modified) setPendingReplace(() => action); else action();
   }
+  useEffect(() => {
+    if (!incoming) return;
+    const next = incoming;
+    replace(() => reset({ title: next.title, document: next.document, view: fitted(next.document), is_public: true }));
+    onIncomingHandled?.();
+  }, [incoming]);
   function reset(next: Draft) { revision.current++; setDraft(next); setPast([]); setFuture([]); setSelected(null); setError(null); setSavedSignature(null); }
   async function save() {
     if (!ctx.requireAuth()) return;
@@ -259,10 +265,25 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
     const snapshot = draft;
     const savedRevision = revision.current;
     try {
-      const saved = await api<SavedBoard>(ctx, '/whiteboards', { method: 'POST', body: JSON.stringify({ id: snapshot.id, title: snapshot.title.trim(), document: snapshot.document }) });
-      if (revision.current === savedRevision) { setDraft(current => ({ ...current, id: saved.id, title: current.title === snapshot.title ? saved.title : current.title })); setSavedSignature(signature({ title: saved.title, document: saved.document })); }
+      const saved = await api<SavedBoard>(ctx, '/whiteboards', { method: 'POST', body: JSON.stringify({ id: snapshot.id, title: snapshot.title.trim(), document: snapshot.document, is_public: snapshot.is_public }) });
+      if (revision.current === savedRevision) { setDraft(current => ({ ...current, id: saved.id, title: current.title === snapshot.title ? saved.title : current.title, is_public: saved.is_public ?? snapshot.is_public })); setSavedSignature(signature({ title: saved.title, document: saved.document })); }
       ctx.notify('Whiteboard saved to your account.');
     } catch (e) { setError(errorMessage(e)); } finally { setSaving(false); }
+  }
+  async function toggleVisibility(id: string | undefined, nextPublic: boolean, title: string) {
+    if (!id) {
+      setDraft(current => ({ ...current, is_public: nextPublic }));
+      return;
+    }
+    if (!ctx.requireAuth() || togglingId) return;
+    setTogglingId(id); setError(null);
+    try {
+      const updated = await api<{ id: string; is_public: boolean }>(ctx, `/whiteboards/${id}/visibility`, { method: 'PATCH', body: JSON.stringify({ is_public: nextPublic }) });
+      setBoards(items => items.map(b => b.id === id ? { ...b, is_public: updated.is_public } : b));
+      if (state.current.id === id) setDraft(current => ({ ...current, is_public: updated.is_public }));
+      ctx.notify(`${title || 'Board'} is now ${updated.is_public ? 'public' : 'private'}.`);
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setTogglingId(null); }
   }
   async function listBoards() {
     if (!ctx.requireAuth()) return; setBoardsOpen(true); setLoading(true); setError(null);
@@ -275,7 +296,7 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
       const parsed = boardDocumentSchema.safeParse(saved.document);
       if (!parsed.success) throw new Error('This saved board has an unsupported format.');
       setBoardsOpen(false);
-      replace(() => { const next = { id: saved.id, title: saved.title, document: parsed.data, view: fitted(parsed.data) }; reset(next); setSavedSignature(signature(next)); });
+      replace(() => { const next = { id: saved.id, title: saved.title, document: parsed.data, view: fitted(parsed.data), is_public: saved.is_public ?? true }; reset(next); setSavedSignature(signature(next)); });
     } catch (e) { setError(errorMessage(e)); } finally { setLoading(false); }
   }
   async function deleteBoard() {
@@ -290,7 +311,7 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
       const value = JSON.parse(await file.text());
       const parsed = boardDocumentSchema.safeParse(value.document || value);
       if (!parsed.success) throw new Error(parsed.error.issues[0]?.message || 'Invalid board file.');
-      replace(() => reset({ title: typeof value.title === 'string' ? value.title.slice(0, 100) : 'Imported board', document: parsed.data, view: fitted(parsed.data) }));
+      replace(() => reset({ title: typeof value.title === 'string' ? value.title.slice(0, 100) : 'Imported board', document: parsed.data, view: fitted(parsed.data), is_public: true }));
     } catch (e) { setError(errorMessage(e)); }
     if (importer.current) importer.current.value = '';
   }
@@ -346,7 +367,7 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
     <div className="page-heading"><div><div className="eyebrow"><span className="tiny-square" /> WORKSPACE</div></div><span className="tag">{board.elements.length} ELEMENTS</span></div>
     <div className="wb-document-bar">
       <input className="wb-title" aria-label="Board name" value={draft.title} maxLength={100} onChange={e => setDraft(current => ({ ...current, title: e.target.value }))} />
-      <div className="actions"><button className="button secondary" onClick={() => replace(() => reset({ title: 'Untitled board', document: emptyDocument(), view: defaultView }))}><FilePlus2 size={15} /> New</button><button className="button secondary" onClick={() => void listBoards()}><FolderOpen size={15} /> My boards</button><button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}{saving ? 'Saving…' : 'Save board'}</button></div>
+      <div className="actions"><VisibilityToggle isPublic={draft.is_public} disabled={togglingId === draft.id && Boolean(draft.id)} itemName="board" onToggle={() => void toggleVisibility(draft.id, !draft.is_public, draft.title)} /><button className="button secondary" onClick={() => replace(() => reset({ title: 'Untitled board', document: emptyDocument(), view: defaultView, is_public: true }))}><FilePlus2 size={15} /> New</button><button className="button secondary" onClick={() => void listBoards()}><FolderOpen size={15} /> My boards</button><button className="button primary" disabled={saving} onClick={() => void save()}>{saving ? <LoaderCircle className="spin" size={15} /> : <Save size={15} />}{saving ? 'Saving…' : 'Save board'}</button></div>
     </div>
     <div className="panel wb-workspace">
       <div className="wb-toolbar" role="toolbar" aria-label="Drawing tools">
@@ -378,12 +399,12 @@ export function Whiteboard({ ctx, active }: { ctx: AppContext; active: boolean }
       </div>
       <div className="wb-footer"><span>{saving ? 'Saving to account…' : draft.id && !modified ? <><Check size={13} /> Saved to account</> : localStatus}</span><span>Space + drag to pan · Ctrl + scroll to zoom · Shift for constrained shapes</span></div>
     </div>
-    <div className="wb-file-actions"><div className="actions"><button className="button secondary" onClick={() => importer.current?.click()}><Upload size={15} /> Import JSON</button><select aria-label="Export board" value="" onChange={e => { if (e.target.value) void exportBoard(e.target.value); }}><option value="" disabled>Export board</option><option value="png">PNG image</option><option value="svg">SVG image</option><option value="json">Editable JSON</option></select><Download size={15} className="muted" /></div><span className="muted small-text">Local drafts save automatically. Account saves are private.</span><input ref={importer} aria-label="Import whiteboard file" type="file" accept=".json,application/json" hidden onChange={e => void importBoard(e.target.files?.[0])} /></div>
+    <div className="wb-file-actions"><div className="actions"><button className="button secondary" onClick={() => importer.current?.click()}><Upload size={15} /> Import JSON</button><select aria-label="Export board" value="" onChange={e => { if (e.target.value) void exportBoard(e.target.value); }}><option value="" disabled>Export board</option><option value="png">PNG image</option><option value="svg">SVG image</option><option value="json">Editable JSON</option></select><Download size={15} className="muted" /></div><span className="muted small-text">Local drafts save automatically. Account saves use your Public/Private setting.</span><input ref={importer} aria-label="Import whiteboard file" type="file" accept=".json,application/json" hidden onChange={e => void importBoard(e.target.files?.[0])} /></div>
     {!boardsOpen && <ErrorBox message={error} />}
     {textEdit && <Modal title={textEdit.element ? 'Edit text' : 'Add text'} onClose={() => setTextEdit(null)}><form className="form-stack" onSubmit={e => { e.preventDefault(); submitText(); }}><label>Text<textarea aria-label="Board text" rows={5} maxLength={2000} required value={textEdit.value} onChange={e => setTextEdit({ ...textEdit, value: e.target.value })} placeholder="Label a node, write a formula, or add a note" /></label><button className="button primary full" disabled={!textEdit.value.trim()}>{textEdit.element ? 'Update text' : 'Add text'}</button></form></Modal>}
     {clearOpen && <Modal title="Clear the board?" onClose={() => setClearOpen(false)}><p className="muted">Remove all elements from this board. You can undo this change.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setClearOpen(false)}>Cancel</button><button className="button danger" onClick={() => { commit({ ...board, elements: [] }); setSelected(null); setClearOpen(false); }}>Clear board</button></div></Modal>}
     {pendingReplace && <Modal title="Replace the current board?" onClose={() => setPendingReplace(null)}><p className="muted">This board has changes that have not been saved to your account. Save it or export JSON first if you need a copy.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setPendingReplace(null)}>Keep editing</button><button className="button primary" onClick={() => { pendingReplace(); setPendingReplace(null); }}>Replace board</button></div></Modal>}
-    {boardsOpen && !deleteId && <Modal title="My whiteboards" wide onClose={() => setBoardsOpen(false)}><ErrorBox message={error} />{loading ? <div className="empty-library"><LoaderCircle className="spin" /></div> : !boards.length ? <div className="empty-library"><FolderOpen size={28} /><h3>No saved whiteboards</h3><p>Save a board to your account to open it on another device.</p></div> : <div className="wb-saved-list">{boards.map(item => <div className="saved-row" key={item.id}><button className="saved-title" onClick={() => void openBoard(item.id)}><strong>{item.title}</strong><span>{new Date(item.updated_at).toLocaleString()}</span></button><button className="button subtle" onClick={() => void openBoard(item.id)}>Open</button><button className="icon-button danger-hover" aria-label={`Delete ${item.title}`} onClick={() => setDeleteId(item.id)}><Trash2 size={16} /></button></div>)}</div>}</Modal>}
+    {boardsOpen && !deleteId && <Modal title="My whiteboards" wide onClose={() => setBoardsOpen(false)}><ErrorBox message={error} />{loading ? <div className="empty-library"><LoaderCircle className="spin" /></div> : !boards.length ? <div className="empty-library"><FolderOpen size={28} /><h3>No saved whiteboards</h3><p>Save a board to your account to open it on another device.</p></div> : <div className="wb-saved-list">{boards.map(item => <div className="saved-row" key={item.id}><button className="saved-title" onClick={() => void openBoard(item.id)}><strong>{item.title}</strong><span>{new Date(item.updated_at).toLocaleString()}</span></button><VisibilityToggle compact isPublic={item.is_public ?? true} disabled={togglingId === item.id} itemName={item.title} onToggle={() => void toggleVisibility(item.id, !(item.is_public ?? true), item.title)} /><button className="button subtle" onClick={() => void openBoard(item.id)}>Open</button><button className="icon-button danger-hover" aria-label={`Delete ${item.title}`} onClick={() => setDeleteId(item.id)}><Trash2 size={16} /></button></div>)}</div>}</Modal>}
     {deleteId && <Modal title="Delete this saved board?" onClose={() => setDeleteId(null)}><p className="muted">This permanently removes the saved board from your account.</p><ErrorBox message={error} /><div className="actions modal-actions"><button className="button secondary" onClick={() => setDeleteId(null)}>Cancel</button><button className="button danger" disabled={loading} onClick={() => void deleteBoard()}>{loading ? 'Deleting…' : 'Delete board'}</button></div></Modal>}
   </div>;
 }
