@@ -1,0 +1,12 @@
+.output-comparison { display: grid; gap: 10px; padding: 16px; overflow: auto; }
+.output-comparison label { font-size: 13px; }
+.output-comparison textarea { width: 100%; resize: vertical; min-height: 88px; font: 13px/1.6 var(--mono); }
+.output-panel.showing-comparison { height: auto; }
+.comparison-mismatch { color: var(--danger); }
+.comparison-table { border-collapse: collapse; table-layout: fixed; width: 100%; font-size: 12px; }
+.comparison-table th, .comparison-table td { text-align: left; vertical-align: top; padding: 8px; border: 1px solid var(--border); }
+.comparison-table thead { background: var(--surface-raised); }
+.comparison-table th:first-child { width: 4em; }
+.comparison-table td { white-space: pre-wrap; overflow-wrap: anywhere; }
+.comparison-table td em { color: var(--muted); }
+.comparison-pages { flex-wrap: wrap; justify-content: space-between; }

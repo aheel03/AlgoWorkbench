@@ -72,6 +72,32 @@ test('signed-in IDE sends custom input and displays compiler results', async ({ 
   await expect(name).toBeFocused();
 });
 
+test('IDE compares expected output by line and flags missing or truncated output', async ({ page }) => {
+  await signedIn(page);
+  let truncated = false;
+  await page.route('**/api/run', route => route.fulfill({ json: {
+    output: 'first  \r\nwrong\r\n', error: '', status: 'success', exitCode: 0, time: 0, memory: 0, truncated,
+  } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Compare', exact: true }).click();
+  const expected = page.getByRole('textbox', { name: 'Expected output' });
+  await expected.fill('first\nsecond\nthird\n');
+  await page.getByRole('button', { name: 'Run code', exact: true }).click();
+  await expect(page.getByText('2 mismatched lines. First mismatch on line 2.')).toBeVisible();
+  const table = page.getByRole('table', { name: 'Mismatched output lines' });
+  await expect(table.getByRole('row').nth(1)).toContainText('second');
+  await expect(table.getByRole('row').nth(1)).toContainText('wrong');
+  await expect(table.getByRole('row').nth(2)).toContainText('Missing line');
+  await expected.fill('first');
+  await expect(table.getByText('Extra line in actual output')).toBeVisible();
+  await expected.fill('first\nwrong');
+  await expect(page.getByText('Output matches.', { exact: true })).toBeVisible();
+  truncated = true;
+  await page.getByRole('button', { name: 'Run code', exact: true }).click();
+  await expect(page.getByText('Output was truncated. A full comparison is unavailable.')).toBeVisible();
+  await expect(table).toHaveCount(0);
+});
+
 test('stress counterexample survives navigation and browser refresh', async ({ page }) => {
   await signedIn(page);
   const initial = { id: 'test-job', status: 'running', completed: 0, total: 10, seed: 42, startedAt: Date.now(), logs: [], counterexample: null, error: null };

@@ -1,3 +1,4 @@
+import { OutputComparison } from './OutputComparison';
 import { ImportCode } from './ImportCode';
 import { useEffect, useRef, useState } from 'react';
 import { Play, Save, Download, RotateCcw, Terminal, CornerDownLeft, LoaderCircle, FileCode2, Check, Clock3, Cpu, Square, BookMarked } from 'lucide-react';
@@ -18,7 +19,8 @@ function savedEditorTheme(): Theme | undefined {
 export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, active }: { ctx: AppContext; solution: Solution; setSolution: (s: Solution) => void; onSaved: () => void; onSaveTemplate: () => void; active: boolean }) {
   const [result, setResult] = useState<RunResult | null>(null); const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null); const [saveModal, setSaveModal] = useState(false); const [resetModal, setResetModal] = useState(false);
-  const [title, setTitle] = useState(solution.title); const [isPublic, setIsPublic] = useState(solution.is_public ?? true); const [saving, setSaving] = useState(false); const [outputTab, setOutputTab] = useState<'output' | 'errors'>('output');
+  const [title, setTitle] = useState(solution.title); const [isPublic, setIsPublic] = useState(solution.is_public ?? true); const [saving, setSaving] = useState(false); const [outputTab, setOutputTab] = useState<'output' | 'errors' | 'compare'>('output');
+  const [expectedOutput, setExpectedOutput] = useState('');
   const [editorTheme, setEditorTheme] = useState(savedEditorTheme);
   const [importOpen, setImportOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
@@ -27,7 +29,7 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
     if (busy || !ctx.requireAuth()) return;
     if (!solution.code.trim()) { setError('Write some code first.'); return; }
     setBusy(true); setError(null); setResult(null); abort.current = new AbortController();
-    try { const data = await api<RunResult>(ctx, '/run', { method: 'POST', body: JSON.stringify(solution), signal: abort.current.signal }); setResult(data); setOutputTab(data.status !== 'success' || data.exitCode !== 0 ? 'errors' : 'output'); }
+    try { const data = await api<RunResult>(ctx, '/run', { method: 'POST', body: JSON.stringify(solution), signal: abort.current.signal }); setResult(data); setOutputTab(current => data.status !== 'success' || data.exitCode !== 0 ? 'errors' : current === 'compare' || expectedOutput ? 'compare' : 'output'); }
     catch (e) { if (!abort.current?.signal.aborted) setError(errorMessage(e)); }
     finally { setBusy(false); }
   }
@@ -68,8 +70,8 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
       </section>
       <div className="io-column">
         <section className="panel input-panel"><div className="panel-header"><h2><CornerDownLeft size={16} /> Custom input</h2><span className="micro-label">STDIN</span></div><textarea aria-label="Custom input" value={solution.input} onChange={e => setSolution({ ...solution, input: e.target.value })} placeholder="Enter your test case here…" spellCheck={false} /><div className="input-footnote">Input is passed to your program as standard input.</div></section>
-        <section className="panel output-panel"><div className="panel-header"><div className="output-tabs"><button className={outputTab === 'output' ? 'active' : ''} onClick={() => setOutputTab('output')}>Output</button><button className={outputTab === 'errors' ? 'active' : ''} onClick={() => setOutputTab('errors')}>Errors{result?.error && <span className="error-indicator" />}</button></div><CopyButton value={outputTab === 'output' ? result?.output || '' : result?.error || ''} /></div>
-          <div className="output-body" aria-live="polite">{busy ? <div className="empty-output"><LoaderCircle className="spin" size={25} /><strong>Running your code…</strong><span>Waiting for the compiler.</span></div> : result ? <><div className={`execution-status ${failed ? 'failure' : 'success'}`}>{failed ? `Execution failed · exit ${result.exitCode}` : 'Process finished successfully'}</div><pre>{outputTab === 'output' ? result.output || '(No standard output)' : result.error || '(No errors)'}</pre>{result.truncated && <div className="error-box">Output was truncated by the compiler.</div>}</> : <div className="empty-output"><Terminal size={27} /><strong>No output yet.</strong><span>Run your code to view output.</span></div>}</div>
+        <section className={`panel output-panel ${outputTab === 'compare' ? 'showing-comparison' : ''}`}><div className="panel-header"><div className="output-tabs"><button aria-pressed={outputTab === 'output'} className={outputTab === 'output' ? 'active' : ''} onClick={() => setOutputTab('output')}>Output</button><button aria-pressed={outputTab === 'errors'} className={outputTab === 'errors' ? 'active' : ''} onClick={() => setOutputTab('errors')}>Errors{result?.error && <span className="error-indicator" />}</button><button aria-pressed={outputTab === 'compare'} className={outputTab === 'compare' ? 'active' : ''} onClick={() => setOutputTab('compare')}>Compare</button></div>{outputTab !== 'compare' && <CopyButton value={outputTab === 'output' ? result?.output || '' : result?.error || ''} />}</div>
+          {outputTab === 'compare' ? <OutputComparison expected={expectedOutput} onChange={setExpectedOutput} result={result} busy={busy} /> : <div className="output-body" aria-live="polite">{busy ? <div className="empty-output"><LoaderCircle className="spin" size={25} /><strong>Running your code…</strong><span>Waiting for the compiler.</span></div> : result ? <><div className={`execution-status ${failed ? 'failure' : 'success'}`}>{failed ? `Execution failed · exit ${result.exitCode}` : 'Process finished successfully'}</div><pre>{outputTab === 'output' ? result.output || '(No standard output)' : result.error || '(No errors)'}</pre>{result.truncated && <div className="error-box">Output was truncated by the compiler.</div>}</> : <div className="empty-output"><Terminal size={27} /><strong>No output yet.</strong><span>Run your code to view output.</span></div>}</div>}
           <div className="result-metrics"><span><Clock3 size={13} /> {result ? `${Math.round(result.time * 1000)} ms` : '— ms'}</span><span><Cpu size={13} /> {result ? `${(result.memory / 1024).toFixed(1)} MB` : '— MB'}</span></div>
         </section>
       </div>
