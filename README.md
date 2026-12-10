@@ -212,6 +212,8 @@ requirements/         Original academic requirements PDF
 
 In persistent-server mode, stress jobs live in process memory and stop on server restart; finished jobs remain available for 30 minutes. Vercel uses the per-case browser-driven mode described above. Set `STRESS_MODE=stepped` to exercise that mode locally. Both modes have a 10-minute overall deadline and save reports to Supabase. Execution quotas are per process; deployments requiring strict quotas across multiple instances should use a shared rate-limit store.
 
-The testcase debugger and algorithm visualizer are outside this implementation's requested scope.
+Open `/tools` for the Graph Editor (`/tools/graph`) and Algo Visualizer (`/tools/visualizer`). Existing bookmarks at `/graph` and `/visualizer` also work.
+
+The testcase debugger is outside this implementation's requested scope.
 
 Provider references: [OnlineCompiler run API](https://onlinecompiler.io/docs/run-code), [compiler identifiers](https://onlinecompiler.io/docs/compilers), [Supabase email signup](https://supabase.com/docs/reference/javascript/auth-signup), [Supabase API key roles](https://supabase.com/docs/guides/getting-started/api-keys), [Vercel Node functions](https://vercel.com/docs/functions/runtimes/node-js), [Vercel routing configuration](https://vercel.com/docs/project-configuration/vercel-json).

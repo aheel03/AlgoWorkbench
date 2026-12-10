@@ -4,7 +4,10 @@ import { readFile } from 'node:fs/promises';
 test('graph editor parses undirected, directed, and flow graphs with gravity and exports', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page.getByRole('button', { name: /Graph Editor/ }).click();
+  await page.getByRole('button', { name: /^Tools/ }).click();
+  await expect(page).toHaveURL(/\/tools$/);
+  await page.getByRole('link', { name: 'Graph Editor' }).click();
+  await expect(page).toHaveURL(/\/tools\/graph$/);
   await expect(page.getByRole('application', { name: 'Graph editor canvas' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Flow', exact: true }).click();

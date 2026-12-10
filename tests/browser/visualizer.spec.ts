@@ -33,8 +33,14 @@ test('algorithm visualizer steps through DFS, BST and centroid decomposition', a
 test('visualizer is reachable from the sidebar and fits a phone viewport', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/');
-  await page.getByRole('button', { name: /Algo Visualizer/ }).click();
-  await expect(page).toHaveURL(/\/visualizer$/);
+  await page.getByRole('button', { name: /^Tools/ }).click();
+  await expect(page).toHaveURL(/\/tools$/);
+  await page.getByRole('link', { name: 'Algo Visualizer' }).click();
+  await expect(page).toHaveURL(/\/tools\/visualizer$/);
+  await page.reload();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Tools', exact: true })).toBeVisible();
+  await page.goForward();
   await expect(page.locator('[data-vz-node]').first()).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });

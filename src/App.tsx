@@ -1,7 +1,7 @@
 import { Avatar, PictureRevision } from './Avatar';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
-import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2, Workflow, MessageSquare } from 'lucide-react';
+import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2, Workflow, MessageSquare, Wrench } from 'lucide-react';
 import { emptyDocument, type BoardDocument } from '../shared/whiteboard.js';
 import { Auth } from './Auth';
 import { IDE } from './IDE';
@@ -19,9 +19,9 @@ import { Forum } from './Forum';
 import { initialSolution, starters, useDraft } from './lib';
 import type { AppConfig, AppContext, Language, Solution, StressConfig, StressJob } from './types';
 
-type Page = 'ide' | 'stress' | 'whiteboard' | 'graph' | 'visualizer' | 'templates' | 'library' | 'community' | 'forum' | 'profile' | 'account';
+type Page = 'ide' | 'stress' | 'whiteboard' | 'tools' | 'graph' | 'visualizer' | 'templates' | 'library' | 'community' | 'forum' | 'profile' | 'account';
 const pagePaths: Record<Exclude<Page, 'profile'>, string> = {
-  ide: '/', stress: '/stress', whiteboard: '/whiteboard', graph: '/graph', visualizer: '/visualizer', templates: '/templates',
+  ide: '/', stress: '/stress', whiteboard: '/whiteboard', tools: '/tools', graph: '/tools/graph', visualizer: '/tools/visualizer', templates: '/templates',
   library: '/solutions', community: '/community', forum: '/forum', account: '/account',
 };
 
@@ -37,20 +37,27 @@ function locationState(): { page: Page; profileUsername: string; postId: string 
     try { return { page: 'forum', profileUsername: '', postId: decodeURIComponent(forumMatch[1]) }; }
     catch { return { page: 'forum', profileUsername: '', postId: '' }; }
   }
+  if (path === '/graph' || path === '/visualizer') {
+    return { page: path === '/graph' ? 'graph' : 'visualizer', profileUsername: '', postId: '' };
+  }
   const found = Object.entries(pagePaths).find(([, p]) => p === path)?.[0] as Exclude<Page, 'profile'> | undefined;
   return { page: found || 'ide', profileUsername: '', postId: '' };
 }
+
+const subtools = [
+  { id: 'graph', label: 'Graph Editor', icon: Share2 },
+  { id: 'visualizer', label: 'Algo Visualizer', icon: Workflow },
+] as const;
 
 const nav = [
   { id: 'ide', label: 'Online IDE', icon: Terminal, shortcut: '01' },
   { id: 'stress', label: 'Stress Lab', icon: FlaskConical, shortcut: '02' },
   { id: 'whiteboard', label: 'Whiteboard', icon: PanelsTopLeft, shortcut: '03' },
-  { id: 'graph', label: 'Graph Editor', icon: Share2, shortcut: '04' },
-  { id: 'visualizer', label: 'Algo Visualizer', icon: Workflow, shortcut: '05' },
-  { id: 'templates', label: 'Template Vault', icon: BookMarked, shortcut: '06' },
-  { id: 'library', label: 'My solutions', icon: FolderOpen, shortcut: '07' },
-  { id: 'community', label: 'Community', icon: Users, shortcut: '08' },
-  { id: 'forum', label: 'Forum', icon: MessageSquare, shortcut: '09' },
+  { id: 'tools', label: 'Tools', icon: Wrench, shortcut: '04' },
+  { id: 'templates', label: 'Template Vault', icon: BookMarked, shortcut: '05' },
+  { id: 'library', label: 'My solutions', icon: FolderOpen, shortcut: '06' },
+  { id: 'community', label: 'Community', icon: Users, shortcut: '07' },
+  { id: 'forum', label: 'Forum', icon: MessageSquare, shortcut: '08' },
 ] as const;
 
 type PendingIDE = { title: string; language: Language; code: string; input?: string; is_public?: boolean; message: string; confirmLabel: string };
@@ -105,26 +112,40 @@ function Workbench({ ctx }: { ctx: AppContext }) {
   }
 
   const name = ctx.session?.user.user_metadata.username || ctx.session?.user.email?.split('@')[0] || 'Guest programmer';
+  const subtool = subtools.find(tool => tool.id === page);
+  function followToolLink(event: MouseEvent<HTMLAnchorElement>, target: 'tools' | 'graph' | 'visualizer') {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    navigate(target);
+  }
   const breadcrumb = page === 'account'
     ? 'My account'
     : page === 'profile'
       ? `@${profileUsername}`
       : page === 'forum' && postId
         ? 'Forum post'
-        : nav.find(n => n.id === page)?.label;
+        : subtool?.label ?? nav.find(n => n.id === page)?.label;
 
   return <PictureRevision.Provider value={{ userId: ctx.owner, version: pictureVersion }}><div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
     <aside className="sidebar"><a className="brand" href="/" onClick={e => { e.preventDefault(); navigate('ide'); }} aria-label="AlgoWorkbench home"><span className="brand-mark"><span /> <i /></span><div>algo<span>workbench<span className="brand-period">_</span></span></div></a>
       <div className="workspace-name"><span className="workspace-avatar">W</span><div><strong>Personal workspace</strong><span>Code, test, and diagram</span></div><ChevronRight size={15} /></div>
-      <div className="nav-heading">THE WORKBENCH</div><nav aria-label="Main navigation">{nav.map(item => <button key={item.id} onClick={() => navigate(item.id)} className={`nav-item ${page === item.id || (page === 'profile' && item.id === 'community') ? 'active' : ''}`} aria-current={page === item.id ? 'page' : undefined}><item.icon size={19} /><span>{item.label}</span><span className="nav-shortcut">{item.shortcut}</span></button>)}</nav>
+      <div className="nav-heading">THE WORKBENCH</div><nav aria-label="Main navigation">{nav.map(item => <button key={item.id} onClick={() => navigate(item.id)} className={`nav-item ${page === item.id || (item.id === 'tools' && subtool) || (page === 'profile' && item.id === 'community') ? 'active' : ''}`} aria-current={page === item.id ? 'page' : item.id === 'tools' && subtool ? 'location' : undefined}><item.icon size={19} /><span>{item.label}</span><span className="nav-shortcut">{item.shortcut}</span></button>)}</nav>
       <div className="sidebar-shortcuts"><div className="nav-heading">SHORTCUTS</div><p><kbd>Ctrl</kbd> + <kbd>Enter</kbd><span>Run code</span></p><p><kbd>Ctrl</kbd> + <kbd>S</kbd><span>Save work</span></p></div>
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'account' ? 'active' : ''}`} onClick={() => navigate('account')}><UserRound size={18} /><span>My account</span></button><button className="nav-item" onClick={() => setHelp(true)}><BookOpen size={18} /><span>Quick start guide</span><ExternalLink size={13} className="muted" /></button><div className="sidebar-version"><span className="status-dot" /> WORKSPACE<span>v1.0</span></div></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="icon-button sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><span>Workspace</span><ChevronRight size={13} /><strong>{breadcrumb}</strong></div><div className="topbar-right"><button className="button secondary theme-toggle" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={theme === 'light'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span></button>{ctx.session ? <button className="profile-button" onClick={() => navigate('account')}><Avatar className="avatar" userId={ctx.session.user.id} name={name} /><span>{name}</span></button> : <button className="button top-signin" onClick={ctx.requireAuth}><UserRound size={15} /> Sign in <span className="muted">/</span> Sign up</button>}</div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="icon-button sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><span>Workspace</span><ChevronRight size={13} />{subtool && <><a href={pagePaths.tools} onClick={e => followToolLink(e, 'tools')}>Tools</a><ChevronRight size={13} /></>}<strong>{breadcrumb}</strong></div><div className="topbar-right"><button className="button secondary theme-toggle" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={theme === 'light'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span></button>{ctx.session ? <button className="profile-button" onClick={() => navigate('account')}><Avatar className="avatar" userId={ctx.session.user.id} name={name} /><span>{name}</span></button> : <button className="button top-signin" onClick={ctx.requireAuth}><UserRound size={15} /> Sign in <span className="muted">/</span> Sign up</button>}</div></header>
       <main>
         <div hidden={page !== 'ide'}><IDE ctx={ctx} active={page === 'ide'} solution={solution} setSolution={setSolution} onSaveTemplate={() => { if (!ctx.requireAuth()) return; setIncomingTemplate({ title: solution.title, language: solution.language, code: solution.code }); navigate('templates'); }} onSaved={() => setRefresh(r => r + 1)} /></div>
         <Stress ctx={ctx} active={page === 'stress'} restored={restored} onRestored={clearRestored} />
         <Whiteboard ctx={ctx} active={page === 'whiteboard'} incoming={incomingBoard} onIncomingHandled={clearIncomingBoard} />
+        {page === 'tools' && <section className="page-content">
+          <div className="page-heading"><h1>Tools</h1></div>
+          <nav className="tools-list" aria-label="Tools">{subtools.map(tool =>
+            <a key={tool.id} className="panel tool-link" href={pagePaths[tool.id]} onClick={e => followToolLink(e, tool.id)}>
+              <tool.icon size={20} className="accent" /><strong>{tool.label}</strong><ChevronRight size={16} />
+            </a>
+          )}</nav>
+        </section>}
         <GraphEditor ctx={ctx} active={page === 'graph'} onSendToWhiteboard={payload => { setIncomingBoard({ title: payload.title, document: { ...emptyDocument(), elements: payload.elements } }); navigate('whiteboard'); ctx.notify('Graph opened in Whiteboard.'); }} />
         <Visualizer ctx={ctx} active={page === 'visualizer'} />
         <TemplateVault ctx={ctx} active={page === 'templates'} incoming={incomingTemplate} onIncomingHandled={clearIncomingTemplate} onOpen={source => openInIDE(source, 'Template opened in the IDE.')} />
@@ -155,7 +176,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
       <footer className="site-footer"><span><span className="brand-mini">&gt;_</span> Competitive programming workspace.</span><span>AlgoWorkbench <span className="accent">✦</span></span></footer>
     </div>
     {pendingIDE && <Modal title="Replace IDE code?" onClose={() => setPendingIDE(null)}><p className="muted">The current IDE code will be replaced. Save or export it first if you need a copy.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setPendingIDE(null)}>Keep current code</button><button className="button primary" onClick={() => confirmOpenInIDE(pendingIDE)}>{pendingIDE.confirmLabel}</button></div></Modal>}
-    {help && <Modal title="Quick start guide" wide onClose={() => setHelp(false)}><div className="guide"><div><Terminal className="accent" /><h3>Online IDE</h3><p>Choose a language, write your solution, and add standard input. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run. Sign in first to use the compiler.</p></div><div><FlaskConical className="purple-text" /><h3>Stress testing</h3><p>Put a trusted brute-force solution beside your optimized one. Configure an array or pair generator, or write your own. The lab stops at the first failure.</p></div><div><FolderOpen className="accent" /><h3>Saved work, templates & visibility</h3><p>Save solutions to your account with <kbd>Ctrl</kbd> + <kbd>S</kbd>. Saved code, templates, and whiteboards are public by default unless you mark them private.</p></div><div><Users className="purple-text" /><h3>Community & activity heatmap</h3><p>Every run, code save, and whiteboard save updates your GitHub-style heatmap. Browse Community to inspect other programmers’ heatmaps and public work.</p></div><div><PanelsTopLeft className="accent" /><h3>Whiteboard &amp; Graph Editor</h3><p>Draw with the pen, shapes, arrows, and text on the Whiteboard, or open <strong>Graph Editor</strong> to render undirected, directed, and <code>flow/cap</code> graphs with live gravity physics, then export SVG/PNG or send them to the Whiteboard.</p></div><div><Workflow className="purple-text" /><h3>Algorithm Visualizer</h3><p>Open <strong>Algorithm Visualizer</strong> (<code>/visualizer</code>) to watch DFS, BFS, Dijkstra, BST operations, small-to-large merging, and centroid decomposition run step by step on your own input. Use <kbd>←</kbd> <kbd>→</kbd> to step.</p></div></div></Modal>}
+    {help && <Modal title="Quick start guide" wide onClose={() => setHelp(false)}><div className="guide"><div><Terminal className="accent" /><h3>Online IDE</h3><p>Choose a language, write your solution, and add standard input. Press <kbd>Ctrl</kbd> + <kbd>Enter</kbd> to run. Sign in first to use the compiler.</p></div><div><FlaskConical className="purple-text" /><h3>Stress testing</h3><p>Put a trusted brute-force solution beside your optimized one. Configure an array or pair generator, or write your own. The lab stops at the first failure.</p></div><div><FolderOpen className="accent" /><h3>Saved work, templates & visibility</h3><p>Save solutions to your account with <kbd>Ctrl</kbd> + <kbd>S</kbd>. Saved code, templates, and whiteboards are public by default unless you mark them private.</p></div><div><Users className="purple-text" /><h3>Community & activity heatmap</h3><p>Every run, code save, and whiteboard save updates your GitHub-style heatmap. Browse Community to inspect other programmers’ heatmaps and public work.</p></div><div><PanelsTopLeft className="accent" /><h3>Whiteboard &amp; Graph Editor</h3><p>Draw with the pen, shapes, arrows, and text on the Whiteboard, or open <strong>Graph Editor</strong> to render undirected, directed, and <code>flow/cap</code> graphs with live gravity physics, then export SVG/PNG or send them to the Whiteboard.</p></div><div><Workflow className="purple-text" /><h3>Algorithm Visualizer</h3><p>Open <strong>Algorithm Visualizer</strong> (<code>/tools/visualizer</code>) to watch DFS, BFS, Dijkstra, BST operations, small-to-large merging, and centroid decomposition run step by step on your own input. Use <kbd>←</kbd> <kbd>→</kbd> to step.</p></div></div></Modal>}
   </div></PictureRevision.Provider>;
 }
 
