@@ -6,7 +6,7 @@ import { BoardPreview } from './BoardPreview';
 import { Editor, ErrorBox, Modal } from './components';
 import { ActivityHeatmap } from './Heatmap';
 import { api, download, errorMessage, extensions, languageNames } from './lib';
-import { useTheme } from './theme';
+import { themeColor } from './theme';
 import type {
   AppContext, Language, PublicProfileResponse, PublicSolutionDetail,
   PublicTemplateDetail, PublicWhiteboardDetail, Solution,
@@ -31,7 +31,6 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
   onOpenWhiteboard: (board: { title: string; document: BoardDocument }) => void;
   onOpenPost: (id: string) => void;
 }) {
-  const { theme } = useTheme();
   const [data, setData] = useState<PublicProfileResponse | null>(null);
   const [year, setYear] = useState<number | null>(null);
   const [tab, setTab] = useState<Tab>('solutions');
@@ -310,7 +309,7 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
               <BoardPreview document={preview.item.document} label={`Whiteboard ${preview.item.title}`} />
               <div className="actions modal-actions public-preview-actions">
                 <button className="button secondary" onClick={() => {
-                  const svg = serializeSvg(preview.item.document, theme === 'dark' ? '#111923' : '#ffffff');
+                  const svg = serializeSvg(preview.item.document, themeColor('--wb-bg'));
                   download(`${preview.item.title.replace(/[^a-z0-9_-]/gi, '_') || 'whiteboard'}.svg`, svg, 'image/svg+xml');
                 }}>
                   <Download size={15} /> Export SVG

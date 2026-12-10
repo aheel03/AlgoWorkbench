@@ -215,7 +215,7 @@ test('community and public profile adapt cleanly to mobile and light mode withou
   await expect(page.getByRole('heading', { name: '@alice_cp' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await page.getByRole('combobox', { name: 'Website theme' }).selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.screenshot({ path: 'test-results/public-profile-mobile-light.png', fullPage: true });
 });

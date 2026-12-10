@@ -321,40 +321,21 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
 
   }
 
-  function themePalette() {
-    const base = theme === 'light'
-      ? {
-          background: '#ffffff',
-          nodeFill: '#ffffff',
-          nodeStroke: '#2563eb',
-          nodeText: '#192434',
-          edgeStroke: '#64748b',
-          saturatedStroke: '#26713c',
-          invalidStroke: '#b1263d',
-          zeroStroke: '#94a3b8',
-          sourceStroke: '#26713c',
-          sinkStroke: '#7251a1',
-          unbalancedStroke: '#865217',
-          labelBg: '#f8fafc',
-          labelText: '#192434',
-        }
-      : {
-          background: '#111923',
-          nodeFill: '#171a21',
-          nodeStroke: '#3b82f6',
-          nodeText: '#e8e9ed',
-          edgeStroke: '#8291a8',
-          saturatedStroke: '#b2ee78',
-          invalidStroke: '#f39191',
-          zeroStroke: '#596375',
-          sourceStroke: '#b2ee78',
-          sinkStroke: '#b7a0ed',
-          unbalancedStroke: '#e3b77f',
-          labelBg: '#13171e',
-          labelText: '#e8e9ed',
-        };
+  const basePalette = useMemo(() => {
+    const style = getComputedStyle(document.documentElement);
+    const color = (token: string) => style.getPropertyValue(token).trim();
     return {
-      ...base,
+      background: color('--ge-bg'), nodeFill: color('--ge-node-fill'), nodeStroke: color('--ge-node-stroke'),
+      nodeText: color('--text'), edgeStroke: color('--ge-edge'), saturatedStroke: color('--green'),
+      invalidStroke: color('--danger'), zeroStroke: color('--ge-zero'), sourceStroke: color('--green'),
+      sinkStroke: color('--purple'), unbalancedStroke: color('--warning'),
+      labelBg: color('--ge-label-bg'), labelText: color('--text'),
+    };
+  }, [theme]);
+
+  function themePalette() {
+    return {
+      ...basePalette,
       ...(draft.nodeBg && draft.nodeBg !== 'auto' ? { nodeFill: draft.nodeBg } : {}),
       ...(draft.nodeColor && draft.nodeColor !== 'auto' ? { nodeStroke: draft.nodeColor, nodeText: draft.nodeColor } : {}),
       ...(draft.edgeColor && draft.edgeColor !== 'auto' ? { edgeStroke: draft.edgeColor } : {}),

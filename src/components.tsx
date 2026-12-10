@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import CodeMirror from '@uiw/react-codemirror';
+import CodeMirror, { EditorView } from '@uiw/react-codemirror';
+import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
+import { tags } from '@lezer/highlight';
 import { cpp } from '@codemirror/lang-cpp';
 import { python } from '@codemirror/lang-python';
 import { java } from '@codemirror/lang-java';
@@ -8,15 +10,28 @@ import { oneDark } from '@codemirror/theme-one-dark';
 import { X, Copy, Check, Globe, Lock } from 'lucide-react';
 import type { Language } from './types';
 import { languageNames } from './lib';
-import { useTheme } from './theme';
+import { useTheme, type Theme } from './theme';
+
+const syntax = syntaxHighlighting(HighlightStyle.define([
+  { tag: tags.keyword, color: 'var(--syntax-keyword)' },
+  { tag: [tags.string, tags.regexp], color: 'var(--syntax-string)' },
+  { tag: [tags.number, tags.bool, tags.null], color: 'var(--syntax-number)' },
+  { tag: [tags.typeName, tags.className, tags.function(tags.variableName)], color: 'var(--purple)' },
+  { tag: tags.comment, color: 'var(--subtle)', fontStyle: 'italic' },
+  { tag: tags.meta, color: 'var(--green)' },
+]));
+const editorColors = { '&': { color: 'var(--text)' }, '.cm-tooltip': { color: 'var(--text)', backgroundColor: 'var(--surface-raised)', borderColor: 'var(--border)' } };
+const customDark = [EditorView.theme(editorColors, { dark: true }), syntax];
+const customLight = [EditorView.theme(editorColors), syntax];
 
 export function LanguageSelect({ value, onChange, label = 'Programming language' }: { value: Language; onChange: (l: Language) => void; label?: string }) {
   return <select aria-label={label} value={value} onChange={e => onChange(e.target.value as Language)}>{Object.entries(languageNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;
 }
-export function Editor({ code, language, onChange, height = '440px', label = 'Source code', readOnly = false }: { code: string; language: Language; onChange?: (v: string) => void; height?: string; label?: string; readOnly?: boolean }) {
+export function Editor({ code, language, onChange, height = '440px', label = 'Source code', readOnly = false, appearance }: { code: string; language: Language; onChange?: (v: string) => void; height?: string; label?: string; readOnly?: boolean; appearance?: Theme }) {
   const { theme } = useTheme();
   const extension = language === 'python' ? python() : language === 'java' ? java() : language === 'javascript' ? javascript() : cpp();
-  return <CodeMirror aria-label={label} value={code} height={height} theme={theme === 'dark' ? oneDark : 'light'} extensions={[extension]} readOnly={readOnly} editable={!readOnly} onChange={onChange} basicSetup={{ foldGutter: true, highlightActiveLine: !readOnly, autocompletion: !readOnly, tabSize: 4 }} indentWithTab={!readOnly} />;
+  const editorTheme = { dark: oneDark, light: 'light' as const, cobalt2: customDark, evergreen: customDark, parchment: customLight };
+  return <CodeMirror aria-label={label} data-editor-theme={appearance} value={code} height={height} theme={editorTheme[appearance ?? theme]} extensions={[extension]} readOnly={readOnly} editable={!readOnly} onChange={onChange} basicSetup={{ foldGutter: true, highlightActiveLine: !readOnly, autocompletion: !readOnly, tabSize: 4 }} indentWithTab={!readOnly} />;
 }
 export function VisibilityToggle({ isPublic, onToggle, disabled = false, itemName = 'item', compact = false }: {
   isPublic: boolean; onToggle: () => void; disabled?: boolean; itemName?: string; compact?: boolean;

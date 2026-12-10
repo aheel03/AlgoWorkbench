@@ -175,7 +175,7 @@ test('template vault adapts to both themes and mobile navigation', async ({ page
   await page.goto('/templates');
   await page.getByRole('button', { name: `Open template ${sample.title}`, exact: true }).click();
   await page.screenshot({ path: 'test-results/template-vault-dark.png', fullPage: true });
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await page.getByRole('combobox', { name: 'Website theme' }).selectOption('light');
   await page.mouse.move(2, 2);
   await expect(page.locator('.theme-toggle')).toHaveCSS('background-color', 'rgb(240, 243, 247)');
   await page.screenshot({ path: 'test-results/template-vault-light.png', fullPage: true });

@@ -3,12 +3,23 @@ import { useEffect, useRef, useState } from 'react';
 import { Play, Save, Download, RotateCcw, Terminal, CornerDownLeft, LoaderCircle, FileCode2, Check, Clock3, Cpu, Square, BookMarked } from 'lucide-react';
 import { Editor, LanguageSelect, CopyButton, Modal, ErrorBox, Dino, VisibilityToggle } from './components';
 import { api, download, errorMessage, extensions, starters } from './lib';
+import { themes, type Theme } from './theme';
 import type { AppContext, RunResult, Solution } from './types';
+
+const editorThemeKey = 'awb-ide-theme';
+
+function savedEditorTheme(): Theme | undefined {
+  try {
+    const saved = localStorage.getItem(editorThemeKey);
+    if (saved && Object.hasOwn(themes, saved)) return saved as Theme;
+  } catch { /* The editor can still use the website theme. */ }
+}
 
 export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, active }: { ctx: AppContext; solution: Solution; setSolution: (s: Solution) => void; onSaved: () => void; onSaveTemplate: () => void; active: boolean }) {
   const [result, setResult] = useState<RunResult | null>(null); const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null); const [saveModal, setSaveModal] = useState(false); const [resetModal, setResetModal] = useState(false);
   const [title, setTitle] = useState(solution.title); const [isPublic, setIsPublic] = useState(solution.is_public ?? true); const [saving, setSaving] = useState(false); const [outputTab, setOutputTab] = useState<'output' | 'errors'>('output');
+  const [editorTheme, setEditorTheme] = useState(savedEditorTheme);
   const [importOpen, setImportOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
@@ -39,8 +50,20 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
     <div className="page-heading"><div><div className="eyebrow"><span className="tiny-square" /> ONLINE IDE</div></div><span className="tag"><span className="status-dot" /> WORKSPACE READY</span></div>
     <div className="workspace-toolbar"><div className="toolbar-label"><Terminal size={18} /><span>Code playground</span><span className="muted slash">/</span><span className="muted">{solution.title}.{extensions[solution.language]}</span></div><div className="actions"><button className="button secondary" onClick={() => setImportOpen(true)}><BookMarked size={15} /> Import code</button><button className="button subtle" onClick={() => download(`${solution.title}.${extensions[solution.language]}`, solution.code)}><Download size={15} /><span>Export</span></button><button className="button secondary" onClick={showSave}><Save size={15} /> Save solution</button></div></div>
     <div className="ide-grid">
-      <section className="panel code-panel"><div className="panel-header"><div className="file-tab"><FileCode2 size={15} className="accent" /> main.{extensions[solution.language]}<span className="file-dot" title="Draft saved locally" /></div><div className="panel-controls"><LanguageSelect value={solution.language} onChange={language => { setSolution({ ...solution, id: undefined, language, code: solution.code === starters[solution.language] ? starters[language] : solution.code }); setResult(null); }} /><button className="icon-button" aria-label="Reset code" onClick={() => setResetModal(true)}><RotateCcw size={15} /></button></div></div>
-        <Editor code={solution.code} language={solution.language} onChange={code => setSolution({ ...solution, code })} />
+      <section className="panel code-panel"><div className="panel-header"><div className="file-tab"><FileCode2 size={15} className="accent" /> main.{extensions[solution.language]}<span className="file-dot" title="Draft saved locally" /></div><div className="panel-controls">
+          <label className="ide-theme-picker">Theme <select aria-label="Editor theme" value={editorTheme ?? ''} onChange={event => {
+            const choice = event.target.value as Theme | '';
+            setEditorTheme(choice || undefined);
+            try {
+              if (choice) localStorage.setItem(editorThemeKey, choice);
+              else localStorage.removeItem(editorThemeKey);
+            } catch { /* The selection still applies to this page. */ }
+          }}>
+            <option value="">Match website</option>
+            {Object.entries(themes).map(([id, name]) => <option key={id} value={id}>{name}</option>)}
+          </select></label>
+          <LanguageSelect value={solution.language} onChange={language => { setSolution({ ...solution, id: undefined, language, code: solution.code === starters[solution.language] ? starters[language] : solution.code }); setResult(null); }} /><button className="icon-button" aria-label="Reset code" onClick={() => setResetModal(true)}><RotateCcw size={15} /></button></div></div>
+        <Editor appearance={editorTheme} code={solution.code} language={solution.language} onChange={code => setSolution({ ...solution, code })} />
         <div className="editor-footer"><span>UTF-8 <span className="muted">·</span> {solution.code.split('\n').length} lines</span><span className="draft-label"><Check size={12} /> Draft autosaved locally</span></div>
       </section>
       <div className="io-column">

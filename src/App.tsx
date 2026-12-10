@@ -1,7 +1,7 @@
 import { Avatar, PictureRevision } from './Avatar';
 import { useCallback, useEffect, useState, type MouseEvent } from 'react';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
-import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2, Workflow, MessageSquare, Wrench } from 'lucide-react';
+import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2, Workflow, MessageSquare, Wrench } from 'lucide-react';
 import { emptyDocument, type BoardDocument } from '../shared/whiteboard.js';
 import { Auth } from './Auth';
 import { IDE } from './IDE';
@@ -11,7 +11,7 @@ import { Modal } from './components';
 import { Whiteboard } from './Whiteboard';
 import { GraphEditor } from './GraphEditor';
 import { Visualizer } from './Visualizer';
-import { useTheme } from './theme';
+import { ThemePicker } from './theme';
 import { TemplateVault, type TemplateSource } from './TemplateVault';
 import { Community } from './Community';
 import { PublicProfile } from './PublicProfile';
@@ -68,7 +68,6 @@ const nav = [
 type PendingIDE = { title: string; language: Language; code: string; input?: string; is_public?: boolean; message: string; confirmLabel: string };
 
 function Workbench({ ctx }: { ctx: AppContext }) {
-  const { theme, toggleTheme } = useTheme();
   const [loc, setLoc] = useState(locationState);
   const [pictureVersion, setPictureVersion] = useState(0);
   const page = loc.page;
@@ -139,7 +138,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
       <div className="sidebar-shortcuts"><div className="nav-heading">SHORTCUTS</div><p><kbd>Ctrl</kbd> + <kbd>Enter</kbd><span>Run code</span></p><p><kbd>Ctrl</kbd> + <kbd>S</kbd><span>Save work</span></p></div>
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'account' ? 'active' : ''}`} onClick={() => navigate('account')}><UserRound size={18} /><span>My account</span></button><button className="nav-item" onClick={() => setHelp(true)}><BookOpen size={18} /><span>Quick start guide</span><ExternalLink size={13} className="muted" /></button><div className="sidebar-version"><span className="status-dot" /> WORKSPACE<span>v1.0</span></div></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="icon-button sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><span>Workspace</span><ChevronRight size={13} />{subtool && <><a href={pagePaths.tools} onClick={e => followToolLink(e, 'tools')}>Tools</a><ChevronRight size={13} /></>}<strong>{breadcrumb}</strong></div><div className="topbar-right"><button className="button secondary theme-toggle" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'} aria-pressed={theme === 'light'} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>{theme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}<span>{theme === 'dark' ? 'Light mode' : 'Dark mode'}</span></button>{ctx.session ? <button className="profile-button" onClick={() => navigate('account')}><Avatar className="avatar" userId={ctx.session.user.id} name={name} /><span>{name}</span></button> : <button className="button top-signin" onClick={ctx.requireAuth}><UserRound size={15} /> Sign in <span className="muted">/</span> Sign up</button>}</div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="icon-button sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><span>Workspace</span><ChevronRight size={13} />{subtool && <><a href={pagePaths.tools} onClick={e => followToolLink(e, 'tools')}>Tools</a><ChevronRight size={13} /></>}<strong>{breadcrumb}</strong></div><div className="topbar-right"><ThemePicker />{ctx.session ? <button className="profile-button" onClick={() => navigate('account')}><Avatar className="avatar" userId={ctx.session.user.id} name={name} /><span>{name}</span></button> : <button className="button top-signin" onClick={ctx.requireAuth}><UserRound size={15} /> Sign in <span className="muted">/</span> Sign up</button>}</div></header>
       <main>
         <div hidden={page !== 'ide'}><IDE ctx={ctx} active={page === 'ide'} solution={solution} setSolution={setSolution} onSaveTemplate={() => { if (!ctx.requireAuth()) return; setIncomingTemplate({ title: solution.title, language: solution.language, code: solution.code }); navigate('templates'); }} onSaved={() => setRefresh(r => r + 1)} /></div>
         <Stress ctx={ctx} active={page === 'stress'} restored={restored} onRestored={clearRestored} />

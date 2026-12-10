@@ -4,7 +4,7 @@ import { boardDocumentSchema, emptyDocument, elementBounds, sceneBounds, pickEle
 import { ElementView } from './BoardPreview';
 import { ErrorBox, Modal, VisibilityToggle } from './components';
 import { api, download, errorMessage } from './lib';
-import { useTheme } from './theme';
+import { themeColor } from './theme';
 import type { AppContext } from './types';
 import './whiteboard.css';
 
@@ -52,7 +52,6 @@ function loadDraft(owner: string): Draft {
 export function Whiteboard({ ctx, active, incoming, onIncomingHandled }: {
   ctx: AppContext; active: boolean; incoming?: { title: string; document: BoardDocument } | null; onIncomingHandled?: () => void;
 }) {
-  const { theme } = useTheme();
   const [draft, setDraft] = useState<Draft>(() => loadDraft(ctx.owner));
   const [tool, setTool] = useState<Tool>('pen');
   const [color, setColor] = useState(palette[0]);
@@ -318,7 +317,7 @@ export function Whiteboard({ ctx, active, incoming, onIncomingHandled }: {
   async function exportBoard(format: string) {
     const name = draft.title.trim().replace(/[^a-z0-9_-]/gi, '_') || 'whiteboard';
     if (format === 'json') { download(`${name}.json`, JSON.stringify({ format: 'algoworkbench-whiteboard', title: draft.title, document: board }, null, 2), 'application/json'); return; }
-    const svg = serializeSvg(board, theme === 'dark' ? '#111923' : '#ffffff');
+    const svg = serializeSvg(board, themeColor('--wb-bg'));
     if (format === 'svg') { download(`${name}.svg`, svg, 'image/svg+xml'); return; }
     let url = '';
     try {

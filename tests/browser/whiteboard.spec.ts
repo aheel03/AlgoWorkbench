@@ -24,7 +24,7 @@ async function signedIn(page: Page) {
 test('light mode covers the editors, dialogs, navigation, and survives reload', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto('/');
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await page.getByRole('combobox', { name: 'Website theme' }).selectOption('light');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await expect(page.locator('.cm-editor').first()).toHaveCSS('background-color', 'rgb(251, 252, 254)');
   await expect(page.getByRole('textbox', { name: 'Custom input' })).toBeVisible();
@@ -33,13 +33,13 @@ test('light mode covers the editors, dialogs, navigation, and survives reload', 
   await expect(page.getByRole('dialog')).toHaveCSS('background-color', 'rgb(240, 243, 247)');
   await page.keyboard.press('Escape');
   await page.reload();
-  await expect(page.getByRole('button', { name: 'Switch to dark mode' })).toBeVisible();
+  await expect(page.getByRole('combobox', { name: 'Website theme' })).toHaveValue('light');
   await page.getByRole('button', { name: /Stress Lab/ }).click();
   await expect(page.getByRole('heading', { name: 'Brute-force solution', exact: true })).toBeVisible();
   await page.getByRole('button', { name: /^Whiteboard/ }).click();
   await page.getByRole('combobox', { name: 'Insert diagram' }).selectOption('tree');
   await page.screenshot({ path: 'test-results/whiteboard-light.png', fullPage: true });
-  await page.getByRole('button', { name: 'Switch to dark mode' }).click();
+  await page.getByRole('combobox', { name: 'Website theme' }).selectOption('dark');
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
   await page.mouse.move(2, 2);
   await expect(page.locator('.theme-toggle')).toHaveCSS('background-color', 'rgb(25, 28, 36)');
@@ -145,7 +145,7 @@ test('whiteboard tools and the theme toggle remain usable on mobile', async ({ p
   await page.setViewportSize({ width: 390, height: 844 });
   await openBoard(page);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-  await page.getByRole('button', { name: 'Switch to light mode' }).click();
+  await page.getByRole('combobox', { name: 'Website theme' }).selectOption('light');
   await page.mouse.move(2, 2);
   await expect(page.locator('.theme-toggle')).toHaveCSS('background-color', 'rgb(240, 243, 247)');
   await page.getByRole('combobox', { name: 'Insert diagram' }).selectOption('array');
