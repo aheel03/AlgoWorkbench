@@ -65,6 +65,7 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
     solutions: new Map(),
     code_templates: new Map(),
     whiteboards: new Map(),
+    forum_posts: new Map(),
   };
   const activity = [];
   let missingMigration = false;

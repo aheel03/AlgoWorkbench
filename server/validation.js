@@ -103,3 +103,27 @@ export const heatmapQuerySchema = z.object({
   year: z.coerce.number().int().min(2020).max(2100).optional(),
   tzOffset: z.coerce.number().int().min(-840).max(840).default(0),
 });
+export const forumPostTypeSchema = z.enum(['query', 'blog']);
+export const forumPostSchema = z.object({
+  post_type: forumPostTypeSchema,
+  topic: z.string().trim().min(1, 'Select or enter a topic.').max(40).default('General'),
+  title: z.string().trim().min(3, 'Title must be at least 3 characters.').max(160, 'Title must be 160 characters or fewer.'),
+  body: z.string().trim().min(1, 'Write your post content first.').max(40000, 'Post content must be under 40,000 characters.'),
+  tags: z.array(z.string().trim().min(1).max(24)).max(8).default([])
+    .transform(tags => [...new Set(tags.map(tag => tag.toLowerCase()))]),
+});
+export const forumQuerySchema = z.object({
+  type: forumPostTypeSchema.optional(),
+  topic: z.string().trim().min(1).max(40).optional(),
+  tag: z.string().trim().min(1).max(24).transform(value => value.toLowerCase()).optional(),
+  search: z.string().trim().max(200).default(''),
+  page: z.coerce.number().int().min(1).max(10000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(15),
+});
+export const forumCommentSchema = z.object({
+  body: z.string().trim().min(1, 'Write a comment first.').max(10000, 'Comment must be under 10,000 characters.'),
+  parent_id: z.string().uuid().optional().nullable(),
+});
+export const forumCommentUpdateSchema = z.object({
+  body: z.string().trim().min(1, 'Write a comment first.').max(10000, 'Comment must be under 10,000 characters.'),
+});

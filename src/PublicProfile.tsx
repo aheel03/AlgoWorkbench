@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ArrowLeft, BookMarked, Calendar, Code2, Copy, Download, FileCode2, Globe, LoaderCircle, PanelsTopLeft, Share2, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowBigUp, BookMarked, Calendar, Code2, Copy, Download, FileCode2, Globe, LoaderCircle, MessageSquare, PanelsTopLeft, Share2, UserRound } from 'lucide-react';
 import { serializeSvg, type BoardDocument } from '../shared/whiteboard.js';
 import { BoardPreview } from './BoardPreview';
 import { Editor, ErrorBox, Modal } from './components';
@@ -12,13 +12,13 @@ import type {
 } from './types';
 import './community.css';
 
-type Tab = 'solutions' | 'templates' | 'whiteboards';
+type Tab = 'solutions' | 'templates' | 'whiteboards' | 'posts';
 type PreviewState =
   | { kind: 'solution'; item: PublicSolutionDetail }
   | { kind: 'template'; item: PublicTemplateDetail }
   | { kind: 'whiteboard'; item: PublicWhiteboardDetail };
 
-export function PublicProfile({ ctx, username, active, onBack, onEditAccount, onOpenSolution, onOpenTemplateInIDE, onSaveTemplateToVault, onOpenWhiteboard }: {
+export function PublicProfile({ ctx, username, active, onBack, onEditAccount, onOpenSolution, onOpenTemplateInIDE, onSaveTemplateToVault, onOpenWhiteboard, onOpenPost }: {
   ctx: AppContext;
   username: string;
   active: boolean;
@@ -28,6 +28,7 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
   onOpenTemplateInIDE: (source: { title: string; language: Language; code: string }) => void;
   onSaveTemplateToVault: (source: { title: string; language: Language; code: string; description: string; category: string; tags: string[] }) => void;
   onOpenWhiteboard: (board: { title: string; document: BoardDocument }) => void;
+  onOpenPost: (id: string) => void;
 }) {
   const { theme } = useTheme();
   const [data, setData] = useState<PublicProfileResponse | null>(null);
@@ -125,7 +126,7 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
               <h1>@{data.profile.username}</h1>
               <p className="profile-meta">
                 <span><Calendar size={13} /> Member since {new Date(data.profile.created_at).toLocaleDateString()}</span>
-                <span><Globe size={13} className="accent" /> {data.solutions.length} solutions · {data.templates.length} templates · {data.whiteboards.length} boards</span>
+                <span><Globe size={13} className="accent" /> {data.solutions.length} solutions · {data.templates.length} templates · {data.whiteboards.length} boards · {(data.posts ?? []).length} posts</span>
               </p>
             </div>
           </section>
@@ -143,6 +144,9 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
                 </button>
                 <button role="tab" aria-selected={tab === 'whiteboards'} className={tab === 'whiteboards' ? 'active' : ''} onClick={() => setTab('whiteboards')}>
                   <PanelsTopLeft size={15} /> Whiteboards <span className="count-tag">{data.whiteboards.length}</span>
+                </button>
+                <button role="tab" aria-selected={tab === 'posts'} className={tab === 'posts' ? 'active' : ''} onClick={() => setTab('posts')}>
+                  <MessageSquare size={15} /> Posts <span className="count-tag">{(data.posts ?? []).length}</span>
                 </button>
               </div>
             </div>
@@ -207,6 +211,30 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
                 </div>
               ) : (
                 <div className="empty-library"><PanelsTopLeft size={30} /><h3>No public whiteboards</h3><p>@{data.profile.username} has not shared any public whiteboards yet.</p></div>
+              )
+            )}
+
+            {tab === 'posts' && (
+              (data.posts ?? []).length ? (
+                <div className="saved-list">
+                  {(data.posts ?? []).map(item => (
+                    <div className="saved-row" key={item.id}>
+                      <div className="saved-file-icon"><MessageSquare size={18} /></div>
+                      <button className="saved-title" onClick={() => onOpenPost(item.id)}>
+                        <strong>{item.title}</strong>
+                        <span>
+                          {item.post_type === 'query' ? 'Query' : 'Blog'} · {item.topic}
+                          {item.tags.length ? ` · ${item.tags.map(t => `#${t}`).join(' ')}` : ''} · {new Date(item.created_at).toLocaleDateString()}
+                        </span>
+                      </button>
+                      <span className="count-tag forum-stat-pill" title="Upvotes"><ArrowBigUp size={12} /> {item.upvote_count}</span>
+                      <span className="count-tag forum-stat-pill" title="Comments"><MessageSquare size={12} /> {item.comment_count}</span>
+                      <button className="button subtle" onClick={() => onOpenPost(item.id)}>Open</button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="empty-library"><MessageSquare size={30} /><h3>No forum posts yet</h3><p>@{data.profile.username} has not published any queries or blogs yet.</p></div>
               )
             )}
           </section>

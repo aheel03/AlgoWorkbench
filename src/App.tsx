@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
-import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2, Workflow } from 'lucide-react';
+import { Terminal, FlaskConical, FolderOpen, UserRound, ChevronRight, PanelLeftClose, PanelLeftOpen, BookOpen, X, Check, Sun, Moon, PanelsTopLeft, BookMarked, ExternalLink, Users, Share2, Workflow, MessageSquare } from 'lucide-react';
 import { emptyDocument, type BoardDocument } from '../shared/whiteboard.js';
 import { Auth } from './Auth';
 import { IDE } from './IDE';
@@ -14,24 +14,30 @@ import { useTheme } from './theme';
 import { TemplateVault, type TemplateSource } from './TemplateVault';
 import { Community } from './Community';
 import { PublicProfile } from './PublicProfile';
+import { Forum } from './Forum';
 import { initialSolution, starters, useDraft } from './lib';
 import type { AppConfig, AppContext, Language, Solution, StressConfig, StressJob } from './types';
 
-type Page = 'ide' | 'stress' | 'whiteboard' | 'graph' | 'visualizer' | 'templates' | 'library' | 'community' | 'profile' | 'account';
+type Page = 'ide' | 'stress' | 'whiteboard' | 'graph' | 'visualizer' | 'templates' | 'library' | 'community' | 'forum' | 'profile' | 'account';
 const pagePaths: Record<Exclude<Page, 'profile'>, string> = {
   ide: '/', stress: '/stress', whiteboard: '/whiteboard', graph: '/graph', visualizer: '/visualizer', templates: '/templates',
-  library: '/solutions', community: '/community', account: '/account',
+  library: '/solutions', community: '/community', forum: '/forum', account: '/account',
 };
 
-function locationState(): { page: Page; profileUsername: string } {
+function locationState(): { page: Page; profileUsername: string; postId: string } {
   const path = window.location.pathname.replace(/\/+$/, '') || '/';
-  const match = path.match(/^\/u\/([^/]+)$/i);
-  if (match) {
-    try { return { page: 'profile', profileUsername: decodeURIComponent(match[1]) }; }
-    catch { return { page: 'community', profileUsername: '' }; }
+  const profileMatch = path.match(/^\/u\/([^/]+)$/i);
+  if (profileMatch) {
+    try { return { page: 'profile', profileUsername: decodeURIComponent(profileMatch[1]), postId: '' }; }
+    catch { return { page: 'community', profileUsername: '', postId: '' }; }
+  }
+  const forumMatch = path.match(/^\/forum\/([^/]+)$/i);
+  if (forumMatch) {
+    try { return { page: 'forum', profileUsername: '', postId: decodeURIComponent(forumMatch[1]) }; }
+    catch { return { page: 'forum', profileUsername: '', postId: '' }; }
   }
   const found = Object.entries(pagePaths).find(([, p]) => p === path)?.[0] as Exclude<Page, 'profile'> | undefined;
-  return { page: found || 'ide', profileUsername: '' };
+  return { page: found || 'ide', profileUsername: '', postId: '' };
 }
 
 const nav = [
@@ -43,6 +49,7 @@ const nav = [
   { id: 'templates', label: 'Template Vault', icon: BookMarked, shortcut: '06' },
   { id: 'library', label: 'My solutions', icon: FolderOpen, shortcut: '07' },
   { id: 'community', label: 'Community', icon: Users, shortcut: '08' },
+  { id: 'forum', label: 'Forum', icon: MessageSquare, shortcut: '09' },
 ] as const;
 
 type PendingIDE = { title: string; language: Language; code: string; input?: string; is_public?: boolean; message: string; confirmLabel: string };
@@ -52,6 +59,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
   const [loc, setLoc] = useState(locationState);
   const page = loc.page;
   const profileUsername = loc.profileUsername;
+  const postId = loc.postId;
   const [collapsed, setCollapsed] = useState(false); const [help, setHelp] = useState(false);
   const [solution, setSolution] = useDraft<Solution>(`awb-ide-${ctx.owner}`, initialSolution); const [refresh, setRefresh] = useState(0);
   const [restored, setRestored] = useState<{ config: StressConfig; result: StressJob } | null>(null);
@@ -62,9 +70,17 @@ function Workbench({ ctx }: { ctx: AppContext }) {
   const clearIncomingTemplate = useCallback(() => setIncomingTemplate(null), []);
   const clearIncomingBoard = useCallback(() => setIncomingBoard(null), []);
 
-  const navigate = useCallback((next: Page, username = '') => {
-    const targetPath = next === 'profile' ? `/u/${encodeURIComponent(username)}` : pagePaths[next];
-    setLoc({ page: next, profileUsername: next === 'profile' ? username : '' });
+  const navigate = useCallback((next: Page, param = '') => {
+    const targetPath = next === 'profile'
+      ? `/u/${encodeURIComponent(param)}`
+      : next === 'forum' && param
+        ? `/forum/${encodeURIComponent(param)}`
+        : pagePaths[next];
+    setLoc({
+      page: next,
+      profileUsername: next === 'profile' ? param : '',
+      postId: next === 'forum' ? param : '',
+    });
     if (window.location.pathname !== targetPath) window.history.pushState(null, '', targetPath);
   }, []);
 
@@ -87,7 +103,13 @@ function Workbench({ ctx }: { ctx: AppContext }) {
   }
 
   const name = ctx.session?.user.user_metadata.username || ctx.session?.user.email?.split('@')[0] || 'Guest programmer';
-  const breadcrumb = page === 'account' ? 'My account' : page === 'profile' ? `@${profileUsername}` : nav.find(n => n.id === page)?.label;
+  const breadcrumb = page === 'account'
+    ? 'My account'
+    : page === 'profile'
+      ? `@${profileUsername}`
+      : page === 'forum' && postId
+        ? 'Forum post'
+        : nav.find(n => n.id === page)?.label;
 
   return <div className={`app-shell ${collapsed ? 'sidebar-collapsed' : ''}`}>
     <aside className="sidebar"><a className="brand" href="/" onClick={e => { e.preventDefault(); navigate('ide'); }} aria-label="AlgoWorkbench home"><span className="brand-mark"><span /> <i /></span><div>algo<span>workbench<span className="brand-period">_</span></span></div></a>
@@ -106,6 +128,14 @@ function Workbench({ ctx }: { ctx: AppContext }) {
         <TemplateVault ctx={ctx} active={page === 'templates'} incoming={incomingTemplate} onIncomingHandled={clearIncomingTemplate} onOpen={source => openInIDE(source, 'Template opened in the IDE.')} />
         {page === 'library' && <Library ctx={ctx} refresh={refresh} onOpen={s => { setSolution(s); navigate('ide'); ctx.notify('Solution opened.'); }} onHistory={r => { setRestored(r); navigate('stress'); }} />}
         <Community ctx={ctx} active={page === 'community'} onOpenProfile={username => navigate('profile', username)} />
+        <Forum
+          ctx={ctx}
+          active={page === 'forum'}
+          postId={postId}
+          onOpenPost={id => navigate('forum', id)}
+          onBackToForum={() => navigate('forum')}
+          onOpenProfile={username => navigate('profile', username)}
+        />
         <PublicProfile
           ctx={ctx}
           username={profileUsername}
@@ -116,6 +146,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
           onOpenTemplateInIDE={source => openInIDE(source, 'Template copied to the IDE.', 'Open template')}
           onSaveTemplateToVault={source => { if (!ctx.requireAuth()) return; setIncomingTemplate(source); navigate('templates'); }}
           onOpenWhiteboard={board => { setIncomingBoard(board); navigate('whiteboard'); ctx.notify('Whiteboard copied to your workspace.'); }}
+          onOpenPost={id => navigate('forum', id)}
         />
         {page === 'account' && <Account ctx={ctx} onOpenPublicProfile={username => navigate('profile', username)} onOpenCommunity={() => navigate('community')} />}
       </main>

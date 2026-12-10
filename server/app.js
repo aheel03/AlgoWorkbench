@@ -11,6 +11,7 @@ import {
   solutionSchema, profileSchema, whiteboardSchema, templateSchema, templateQuerySchema,
   templateIdSchema, uuidSchema, visibilitySchema, usernameParamSchema,
   publicProfilesQuerySchema, heatmapQuerySchema,
+  forumPostSchema, forumQuerySchema, forumCommentSchema, forumCommentUpdateSchema,
 } from './validation.js';
 import { execute, HttpError } from './compiler.js';
 import { createJob, publicJob, runStress, runStressCase } from './stress.js';
@@ -48,6 +49,42 @@ const columnDbError = error => {
   dbError(error);
 };
 const communityDbError = error => featureDbError(error, 'supabase/migrations/20261209_public_profiles_and_heatmap.sql');
+const forumDbError = error => featureDbError(error, 'supabase/migrations/20261210_forum.sql');
+const POST_LIST_COLS = 'id,user_id,post_type,topic,title,body,tags,upvote_count,comment_count,created_at,updated_at';
+const POST_META_COLS = 'id,post_type,topic,title,tags,upvote_count,comment_count,created_at,updated_at';
+
+function buildExcerpt(body) {
+  const plain = String(body || '').replace(/\s+/g, ' ').trim();
+  return plain.length > 220 ? `${plain.slice(0, 217)}…` : plain;
+}
+
+async function optionalUser(req) {
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
+  if (!token) return { user: null, db: client() };
+  const db = client(token);
+  const { data, error } = await db.auth.getUser(token);
+  if (error || !data.user) return { user: null, db: client() };
+  return { user: data.user, db };
+}
+
+async function fetchProfilesMap(db, userIds) {
+  const unique = [...new Set((userIds || []).filter(Boolean))];
+  const map = new Map();
+  if (!unique.length) return map;
+  const { data, error } = await db.from('profiles').select('id,username').in('id', unique);
+  if (error) communityDbError(error);
+  for (const row of data || []) map.set(row.id, row.username);
+  return map;
+}
+
+async function fetchUpvotedPostIds(db, userId, postIds) {
+  const set = new Set();
+  if (!userId || !postIds.length) return set;
+  const { data, error } = await db.from('forum_post_upvotes').select('post_id').eq('user_id', userId).in('post_id', postIds);
+  if (error) forumDbError(error);
+  for (const row of data || []) set.add(row.post_id);
+  return set;
+}
 
 const auth = asyncRoute(async (req, res, next) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
@@ -127,19 +164,23 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     let solCounts = new Map();
     let tplCounts = new Map();
     let wbCounts = new Map();
+    let postCounts = new Map();
     let actCounts = new Map();
     if (ids.length) {
       const since = new Date(Date.now() - 365 * 86_400_000).toISOString();
-      const [solRes, tplRes, wbRes, actRes] = await Promise.all([
+      const [solRes, tplRes, wbRes, postRes, actRes] = await Promise.all([
         db.from('solutions').select('user_id').in('user_id', ids).eq('is_public', true).limit(5000),
         db.from('code_templates').select('user_id').in('user_id', ids).eq('is_public', true).limit(5000),
         db.from('whiteboards').select('user_id').in('user_id', ids).eq('is_public', true).limit(5000),
+        db.from('forum_posts').select('user_id').in('user_id', ids).limit(5000),
         db.from('activity_events').select('user_id').in('user_id', ids).gte('created_at', since).limit(10000),
       ]);
       for (const r of [solRes, tplRes, wbRes, actRes]) if (r.error) communityDbError(r.error);
+      if (postRes.error && !MISSING_SCHEMA_CODES.has(postRes.error.code)) forumDbError(postRes.error);
       solCounts = countByUser(solRes.data);
       tplCounts = countByUser(tplRes.data);
       wbCounts = countByUser(wbRes.data);
+      postCounts = countByUser(postRes.error ? [] : postRes.data);
       actCounts = countByUser(actRes.data);
     }
     const items = list.map(p => ({
@@ -150,6 +191,7 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
         publicSolutions: solCounts.get(p.id) || 0,
         publicTemplates: tplCounts.get(p.id) || 0,
         publicWhiteboards: wbCounts.get(p.id) || 0,
+        publicPosts: postCounts.get(p.id) || 0,
         recentActivity: actCounts.get(p.id) || 0,
       },
     }));
@@ -160,19 +202,103 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     const { year, tzOffset } = heatmapQuerySchema.parse(req.query);
     const db = client();
     const profile = await findPublicProfile(db, req.params.username);
-    const [actRes, solRes, tplRes, wbRes] = await Promise.all([
+    const [actRes, solRes, tplRes, wbRes, postRes] = await Promise.all([
       db.from('activity_events').select('event_type,created_at').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(20000),
       db.from('solutions').select('id,title,language,is_public,created_at,updated_at').eq('user_id', profile.id).eq('is_public', true).order('updated_at', { ascending: false }).limit(100),
       db.from('code_templates').select(TEMPLATE_COLS).eq('user_id', profile.id).eq('is_public', true).order('updated_at', { ascending: false }).limit(100),
       db.from('whiteboards').select('id,title,is_public,created_at,updated_at').eq('user_id', profile.id).eq('is_public', true).order('updated_at', { ascending: false }).limit(100),
+      db.from('forum_posts').select(POST_META_COLS).eq('user_id', profile.id).order('created_at', { ascending: false }).order('id', { ascending: false }).limit(100),
     ]);
     for (const r of [actRes, solRes, tplRes, wbRes]) if (r.error) communityDbError(r.error);
+    if (postRes.error && !MISSING_SCHEMA_CODES.has(postRes.error.code)) forumDbError(postRes.error);
     res.json({
       profile,
       heatmap: buildHeatmap(actRes.data || [], { year, tzOffset }),
       solutions: solRes.data || [],
       templates: tplRes.data || [],
       whiteboards: wbRes.data || [],
+      posts: postRes.error ? [] : (postRes.data || []),
+    });
+  }));
+
+  // Public forum read endpoints (newest to oldest; optional auth attaches viewer_has_upvoted).
+  app.get('/api/public/posts', asyncRoute(async (req, res) => {
+    const filters = forumQuerySchema.parse(req.query);
+    const { user, db } = await optionalUser(req);
+    let query = db.from('forum_posts').select(POST_LIST_COLS, { count: 'exact' });
+    if (filters.type) query = query.eq('post_type', filters.type);
+    if (filters.topic) query = query.eq('topic', filters.topic);
+    if (filters.tag) {
+      const tag = filters.tag.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
+      query = query.filter('tags', 'cs', `{"${tag}"}`);
+    }
+    if (filters.search) query = query.ilike('search_text', `%${escapeLike(filters.search)}%`);
+    const offset = (filters.page - 1) * filters.pageSize;
+    const { data, count, error } = await query
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .range(offset, offset + filters.pageSize - 1);
+    if (error) forumDbError(error);
+    const rows = data || [];
+    const postIds = rows.map(r => r.id);
+    const [profiles, upvoted] = await Promise.all([
+      fetchProfilesMap(db, rows.map(r => r.user_id)),
+      fetchUpvotedPostIds(db, user?.id, postIds),
+    ]);
+    const items = rows.map(row => ({
+      id: row.id,
+      post_type: row.post_type,
+      topic: row.topic,
+      title: row.title,
+      excerpt: buildExcerpt(row.body),
+      tags: row.tags || [],
+      upvote_count: row.upvote_count ?? 0,
+      comment_count: row.comment_count ?? 0,
+      viewer_has_upvoted: upvoted.has(row.id),
+      author: { id: row.user_id, username: profiles.get(row.user_id) || 'programmer' },
+      created_at: row.created_at,
+      updated_at: row.updated_at,
+    }));
+    res.json({ items, total: count || 0, page: filters.page, pageSize: filters.pageSize, hasMore: offset + rows.length < (count || 0) });
+  }));
+
+  app.get('/api/public/posts/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const { user, db } = await optionalUser(req);
+    const { data: post, error } = await db.from('forum_posts').select(POST_LIST_COLS).eq('id', id).maybeSingle();
+    if (error) forumDbError(error);
+    if (!post) throw new HttpError(404, 'Post not found.');
+    const [commentsRes, upvoted] = await Promise.all([
+      db.from('forum_comments').select('id,post_id,user_id,parent_id,body,created_at,updated_at').eq('post_id', id).order('created_at', { ascending: true }).order('id', { ascending: true }).limit(500),
+      fetchUpvotedPostIds(db, user?.id, [id]),
+    ]);
+    if (commentsRes.error) forumDbError(commentsRes.error);
+    const comments = commentsRes.data || [];
+    const profiles = await fetchProfilesMap(db, [post.user_id, ...comments.map(c => c.user_id)]);
+    res.json({
+      post: {
+        id: post.id,
+        post_type: post.post_type,
+        topic: post.topic,
+        title: post.title,
+        body: post.body,
+        tags: post.tags || [],
+        upvote_count: post.upvote_count ?? 0,
+        comment_count: post.comment_count ?? 0,
+        viewer_has_upvoted: upvoted.has(post.id),
+        author: { id: post.user_id, username: profiles.get(post.user_id) || 'programmer' },
+        created_at: post.created_at,
+        updated_at: post.updated_at,
+      },
+      comments: comments.map(c => ({
+        id: c.id,
+        post_id: c.post_id,
+        parent_id: c.parent_id,
+        body: c.body,
+        author: { id: c.user_id, username: profiles.get(c.user_id) || 'programmer' },
+        created_at: c.created_at,
+        updated_at: c.updated_at,
+      })),
     });
   }));
 
@@ -365,6 +491,148 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     const id = uuidSchema.parse(req.params.id);
     const { data, error } = await req.db.from('stress_runs').select('*').eq('id', id).eq('user_id', req.user.id).maybeSingle();
     if (error) dbError(error); if (!data) throw new HttpError(404, 'Saved test not found.'); res.json(data);
+  }));
+
+  // Authenticated forum write routes.
+  const postLimiter = rateLimit({ windowMs: 600000, limit: 15, keyGenerator: req => req.user.id, message: { error: 'You are posting too quickly. Please wait a few minutes.' } });
+  const voteLimiter = rateLimit({ windowMs: 60000, limit: 60, keyGenerator: req => req.user.id, message: { error: 'Too many votes in a short time. Please wait a minute.' } });
+  const commentLimiter = rateLimit({ windowMs: 300000, limit: 30, keyGenerator: req => req.user.id, message: { error: 'Too many comments in a short time. Please wait a few minutes.' } });
+
+  app.post('/api/posts', postLimiter, asyncRoute(async (req, res) => {
+    const fields = forumPostSchema.parse(req.body);
+    let profile;
+    try { profile = await ensureProfile(req.db, req.user); }
+    catch (error) { dbError(error); }
+    const { data, error } = await req.db.from('forum_posts').insert({ ...fields, user_id: req.user.id }).select(POST_LIST_COLS).single();
+    if (error) forumDbError(error);
+    res.status(201).json({
+      id: data.id,
+      post_type: data.post_type,
+      topic: data.topic,
+      title: data.title,
+      body: data.body,
+      tags: data.tags || [],
+      upvote_count: data.upvote_count ?? 0,
+      comment_count: data.comment_count ?? 0,
+      viewer_has_upvoted: false,
+      author: { id: profile.id, username: profile.username },
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    });
+  }));
+
+  app.patch('/api/posts/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const fields = forumPostSchema.parse(req.body);
+    const { data, error } = await req.db.from('forum_posts').update(fields).eq('id', id).eq('user_id', req.user.id).select(POST_LIST_COLS).maybeSingle();
+    if (error) forumDbError(error);
+    if (!data) throw new HttpError(404, 'Post not found.');
+    const [profiles, upvoted] = await Promise.all([
+      fetchProfilesMap(req.db, [data.user_id]),
+      fetchUpvotedPostIds(req.db, req.user.id, [data.id]),
+    ]);
+    res.json({
+      id: data.id,
+      post_type: data.post_type,
+      topic: data.topic,
+      title: data.title,
+      body: data.body,
+      tags: data.tags || [],
+      upvote_count: data.upvote_count ?? 0,
+      comment_count: data.comment_count ?? 0,
+      viewer_has_upvoted: upvoted.has(data.id),
+      author: { id: data.user_id, username: profiles.get(data.user_id) || 'programmer' },
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    });
+  }));
+
+  app.delete('/api/posts/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('forum_posts').delete().eq('id', id).eq('user_id', req.user.id).select('id').maybeSingle();
+    if (error) forumDbError(error);
+    if (!data) throw new HttpError(404, 'Post not found.');
+    res.status(204).end();
+  }));
+
+  app.post('/api/posts/:id/upvote', voteLimiter, asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const { data: post, error: postErr } = await req.db.from('forum_posts').select('id').eq('id', id).maybeSingle();
+    if (postErr) forumDbError(postErr);
+    if (!post) throw new HttpError(404, 'Post not found.');
+    const { data: existing, error: existErr } = await req.db.from('forum_post_upvotes').select('post_id').eq('post_id', id).eq('user_id', req.user.id).maybeSingle();
+    if (existErr) forumDbError(existErr);
+    let upvoted;
+    if (existing) {
+      const { error: delErr } = await req.db.from('forum_post_upvotes').delete().eq('post_id', id).eq('user_id', req.user.id);
+      if (delErr) forumDbError(delErr);
+      upvoted = false;
+    } else {
+      const { error: insErr } = await req.db.from('forum_post_upvotes').insert({ post_id: id, user_id: req.user.id });
+      if (insErr && insErr.code !== '23505') forumDbError(insErr);
+      upvoted = true;
+    }
+    const { data: updated, error: countErr } = await req.db.from('forum_posts').select('upvote_count').eq('id', id).maybeSingle();
+    if (countErr) forumDbError(countErr);
+    res.json({ post_id: id, upvoted, upvote_count: updated?.upvote_count ?? 0 });
+  }));
+
+  app.post('/api/posts/:id/comments', commentLimiter, asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const fields = forumCommentSchema.parse(req.body);
+    const { data: post, error: postErr } = await req.db.from('forum_posts').select('id').eq('id', id).maybeSingle();
+    if (postErr) forumDbError(postErr);
+    if (!post) throw new HttpError(404, 'Post not found.');
+    if (fields.parent_id) {
+      const { data: parent, error: parentErr } = await req.db.from('forum_comments').select('id,post_id').eq('id', fields.parent_id).maybeSingle();
+      if (parentErr) forumDbError(parentErr);
+      if (!parent || parent.post_id !== id) throw new HttpError(400, 'Reply target comment was not found on this post.');
+    }
+    let profile;
+    try { profile = await ensureProfile(req.db, req.user); }
+    catch (error) { dbError(error); }
+    const { data, error } = await req.db.from('forum_comments').insert({
+      post_id: id,
+      user_id: req.user.id,
+      parent_id: fields.parent_id || null,
+      body: fields.body,
+    }).select('id,post_id,user_id,parent_id,body,created_at,updated_at').single();
+    if (error) forumDbError(error);
+    res.status(201).json({
+      id: data.id,
+      post_id: data.post_id,
+      parent_id: data.parent_id,
+      body: data.body,
+      author: { id: profile.id, username: profile.username },
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    });
+  }));
+
+  app.patch('/api/comments/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const fields = forumCommentUpdateSchema.parse(req.body);
+    const { data, error } = await req.db.from('forum_comments').update({ body: fields.body }).eq('id', id).eq('user_id', req.user.id).select('id,post_id,user_id,parent_id,body,created_at,updated_at').maybeSingle();
+    if (error) forumDbError(error);
+    if (!data) throw new HttpError(404, 'Comment not found.');
+    const profiles = await fetchProfilesMap(req.db, [data.user_id]);
+    res.json({
+      id: data.id,
+      post_id: data.post_id,
+      parent_id: data.parent_id,
+      body: data.body,
+      author: { id: data.user_id, username: profiles.get(data.user_id) || 'programmer' },
+      created_at: data.created_at,
+      updated_at: data.updated_at,
+    });
+  }));
+
+  app.delete('/api/comments/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const { data, error } = await req.db.from('forum_comments').delete().eq('id', id).eq('user_id', req.user.id).select('id').maybeSingle();
+    if (error) forumDbError(error);
+    if (!data) throw new HttpError(404, 'Comment not found.');
+    res.status(204).end();
   }));
   app.use('/api', (_req, res) => res.status(404).json({ error: 'API route not found.' }));
   const dist = fileURLToPath(new URL('../dist', import.meta.url));
