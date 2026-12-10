@@ -19,10 +19,14 @@ import { Forum } from './Forum';
 import { initialSolution, starters, useDraft } from './lib';
 import type { AppConfig, AppContext, Language, Solution, StressConfig, StressJob } from './types';
 
-type Page = 'ide' | 'stress' | 'whiteboard' | 'tools' | 'graph' | 'visualizer' | 'templates' | 'library' | 'community' | 'forum' | 'profile' | 'account';
+import { ContestTool, contestTools } from './ContestTools';
+
+type Page = typeof contestTools[number]['id'] | 'ide' | 'stress' | 'whiteboard' | 'tools' | 'graph' | 'visualizer' | 'templates' | 'library' | 'community' | 'forum' | 'profile' | 'account';
 const pagePaths: Record<Exclude<Page, 'profile'>, string> = {
   ide: '/', stress: '/stress', whiteboard: '/whiteboard', tools: '/tools', graph: '/tools/graph', visualizer: '/tools/visualizer', templates: '/templates',
   library: '/solutions', community: '/community', forum: '/forum', account: '/account',
+  formulas: '/tools/formulas', 'ncr-mod': '/tools/ncr-mod', 'binary-exponentiation': '/tools/binary-exponentiation',
+  'time-complexity': '/tools/time-complexity', 'prime-checker': '/tools/prime-checker', calculator: '/tools/calculator',
 };
 
 function locationState(): { page: Page; profileUsername: string; postId: string } {
@@ -47,6 +51,7 @@ function locationState(): { page: Page; profileUsername: string; postId: string 
 const subtools = [
   { id: 'graph', label: 'Graph Editor', icon: Share2 },
   { id: 'visualizer', label: 'Algo Visualizer', icon: Workflow },
+  ...contestTools,
 ] as const;
 
 const nav = [
@@ -113,7 +118,8 @@ function Workbench({ ctx }: { ctx: AppContext }) {
 
   const name = ctx.session?.user.user_metadata.username || ctx.session?.user.email?.split('@')[0] || 'Guest programmer';
   const subtool = subtools.find(tool => tool.id === page);
-  function followToolLink(event: MouseEvent<HTMLAnchorElement>, target: 'tools' | 'graph' | 'visualizer') {
+  const contestTool = contestTools.find(tool => tool.id === page);
+  function followToolLink(event: MouseEvent<HTMLAnchorElement>, target: 'tools' | typeof subtools[number]['id']) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
     event.preventDefault();
     navigate(target);
@@ -146,6 +152,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
             </a>
           )}</nav>
         </section>}
+        {contestTool && <ContestTool key={contestTool.id} tool={contestTool} />}
         <GraphEditor ctx={ctx} active={page === 'graph'} onSendToWhiteboard={payload => { setIncomingBoard({ title: payload.title, document: { ...emptyDocument(), elements: payload.elements } }); navigate('whiteboard'); ctx.notify('Graph opened in Whiteboard.'); }} />
         <Visualizer ctx={ctx} active={page === 'visualizer'} />
         <TemplateVault ctx={ctx} active={page === 'templates'} incoming={incomingTemplate} onIncomingHandled={clearIncomingTemplate} onOpen={source => openInIDE(source, 'Template opened in the IDE.')} />

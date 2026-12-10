@@ -1,0 +1,20 @@
+.contest-tool { max-width: 1120px; }
+.contest-tool h1, .reference-links { display: flex; align-items: center; gap: 12px; }
+.contest-tool h1 svg { color: var(--green); }
+.reference-links { flex-wrap: wrap; margin-bottom: 18px; gap: 8px; }
+.reference-panel { margin-bottom: 20px; scroll-margin-top: 80px; }
+.reference-panel table { border-collapse: collapse; width: 100%; font: 13px/1.6 var(--mono); }
+.reference-panel th, .reference-panel td { padding: 10px 16px; border-top: 1px solid var(--border); text-align: left; overflow-wrap: anywhere; }
+.reference-panel th { background: var(--surface-raised); color: var(--muted); }
+.contest-card { display: grid; gap: 16px; max-width: 780px; padding: clamp(16px, 3vw, 28px); }
+.contest-card label { display: grid; gap: 8px; min-width: 0; }
+.contest-fields { display: flex; gap: 14px; flex-wrap: wrap; }
+.contest-fields label { flex: 1 1 140px; }
+.contest-card input, .contest-card textarea { width: 100%; font-family: var(--mono); }
+.contest-result { display: grid; gap: 6px; border: 1px solid var(--border); padding: 14px; background: var(--surface-raised); }
+.contest-result span { font-size: 12px; color: var(--muted); }
+.contest-result output, .prime-row { font-family: var(--mono); overflow-wrap: anywhere; }
+.prime-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 10px 0; border-top: 1px solid var(--border); }
+@media (max-width: 620px) {
+  .reference-panel th, .reference-panel td { padding: 8px; font-size: 12px; }
+}
