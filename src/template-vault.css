@@ -12,6 +12,9 @@
 .vault-item{border-bottom:1px solid var(--border);padding:15px;position:relative}
 .vault-item.selected{background:var(--accent-bg);box-shadow:inset 3px 0 0 var(--green)}
 .vault-item-main{display:flex;flex-direction:column;gap:9px;width:100%;background:none;padding:0;text-align:left}
+.import-code-list { margin: 12px 0; max-height: 52vh; }
+.import-code-list button { padding: 12px; border-bottom: 1px solid var(--border); }
+.import-code-list button:hover, .import-code-list button:focus-visible { background: var(--accent-bg); }
 .vault-item-title{display:flex;align-items:center;gap:9px;color:var(--text);width:100%}.vault-item-title>svg{color:var(--green)}
 .vault-item-title>strong{font-size:15px;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .vault-item-meta{font:11px var(--mono);color:var(--subtle)}

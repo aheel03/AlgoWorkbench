@@ -83,6 +83,7 @@ export const templateSchema = z.object({
   is_public: z.boolean().optional(),
 });
 export const templateQuerySchema = z.object({
+  view: z.literal('clipboard').optional(),
   search: z.string().trim().max(200).default(''),
   language: language.optional(),
   category: z.string().trim().min(1).max(40).optional(),

@@ -87,6 +87,9 @@ test('template endpoints isolate accounts and support CRUD, search, filtering, a
   const list = await (await request('session-a')).json();
   assert.equal(list.total, 1); assert.equal(list.items[0].title, 'DSU');
   assert.ok(!('code' in list.items[0])); assert.ok(!('search_text' in list.items[0]));
+  const clipboard = await (await request('session-a', '?view=clipboard')).json();
+  assert.deepEqual(clipboard.items, [{ id: saved.id, title: source.title, language: source.language, code: source.code }]);
+  assert.equal((await (await request('session-b', '?view=clipboard')).json()).total, 0);
   assert.equal((await (await request('session-b')).json()).total, 0);
   for (const method of ['GET', 'PATCH', 'DELETE']) assert.equal((await request('session-b', `/${saved.id}`, method, method === 'PATCH' ? source : undefined)).status, 404);
   assert.equal((await request('session-a', '/not-a-uuid')).status, 400);

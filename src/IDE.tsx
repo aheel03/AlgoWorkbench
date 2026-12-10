@@ -1,3 +1,4 @@
+import { ImportCode } from './ImportCode';
 import { useEffect, useRef, useState } from 'react';
 import { Play, Save, Download, RotateCcw, Terminal, CornerDownLeft, LoaderCircle, FileCode2, Check, Clock3, Cpu, Square, BookMarked } from 'lucide-react';
 import { Editor, LanguageSelect, CopyButton, Modal, ErrorBox, Dino, VisibilityToggle } from './components';
@@ -8,6 +9,7 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
   const [result, setResult] = useState<RunResult | null>(null); const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null); const [saveModal, setSaveModal] = useState(false); const [resetModal, setResetModal] = useState(false);
   const [title, setTitle] = useState(solution.title); const [isPublic, setIsPublic] = useState(solution.is_public ?? true); const [saving, setSaving] = useState(false); const [outputTab, setOutputTab] = useState<'output' | 'errors'>('output');
+  const [importOpen, setImportOpen] = useState(false);
   const abort = useRef<AbortController | null>(null);
   useEffect(() => () => abort.current?.abort(), []);
   async function run() {
@@ -26,7 +28,7 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
   }
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
-      if (!active || !(e.ctrlKey || e.metaKey) || saveModal || resetModal) return;
+      if (!active || !(e.ctrlKey || e.metaKey) || saveModal || resetModal || importOpen) return;
       if (e.key === 'Enter') { e.preventDefault(); void run(); }
       if (e.key.toLowerCase() === 's') { e.preventDefault(); showSave(); }
     };
@@ -35,7 +37,7 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
   const failed = result && (result.status !== 'success' || result.exitCode !== 0);
   return <div className="page-content">
     <div className="page-heading"><div><div className="eyebrow"><span className="tiny-square" /> ONLINE IDE</div></div><span className="tag"><span className="status-dot" /> WORKSPACE READY</span></div>
-    <div className="workspace-toolbar"><div className="toolbar-label"><Terminal size={18} /><span>Code playground</span><span className="muted slash">/</span><span className="muted">{solution.title}.{extensions[solution.language]}</span></div><div className="actions"><button className="button subtle" onClick={() => download(`${solution.title}.${extensions[solution.language]}`, solution.code)}><Download size={15} /><span>Export</span></button><button className="button secondary" onClick={showSave}><Save size={15} /> Save solution</button></div></div>
+    <div className="workspace-toolbar"><div className="toolbar-label"><Terminal size={18} /><span>Code playground</span><span className="muted slash">/</span><span className="muted">{solution.title}.{extensions[solution.language]}</span></div><div className="actions"><button className="button secondary" onClick={() => { if (ctx.requireAuth()) setImportOpen(true); }}><BookMarked size={15} /> Import code</button><button className="button subtle" onClick={() => download(`${solution.title}.${extensions[solution.language]}`, solution.code)}><Download size={15} /><span>Export</span></button><button className="button secondary" onClick={showSave}><Save size={15} /> Save solution</button></div></div>
     <div className="ide-grid">
       <section className="panel code-panel"><div className="panel-header"><div className="file-tab"><FileCode2 size={15} className="accent" /> main.{extensions[solution.language]}<span className="file-dot" title="Draft saved locally" /></div><div className="panel-controls"><LanguageSelect value={solution.language} onChange={language => { setSolution({ ...solution, id: undefined, language, code: solution.code === starters[solution.language] ? starters[language] : solution.code }); setResult(null); }} /><button className="icon-button" aria-label="Reset code" onClick={() => setResetModal(true)}><RotateCcw size={15} /></button></div></div>
         <Editor code={solution.code} language={solution.language} onChange={code => setSolution({ ...solution, code })} />
@@ -52,6 +54,7 @@ export function IDE({ ctx, solution, setSolution, onSaved, onSaveTemplate, activ
     {!saveModal && <ErrorBox message={error} />}
     <div className="run-bar"><div className="shortcut"><kbd>Ctrl</kbd><span>+</span><kbd>Enter</kbd><span>to run your code</span></div><div className="actions"><button className="button secondary ide-template-action" onClick={onSaveTemplate} disabled={!solution.code.trim()}><BookMarked size={15} /> Save as template</button>{busy && <button className="button secondary" onClick={() => abort.current?.abort()}><Square size={13} /> Stop</button>}<button className="button primary run-button" disabled={busy} onClick={() => void run()}>{busy ? <LoaderCircle size={16} className="spin" /> : <Play size={15} fill="currentColor" />}{busy ? 'Running…' : 'Run code'}</button></div></div>
     <div className="tip-banner"><Dino /><div><div className="eyebrow">TESTING</div><h3>Stress testing</h3><p>Compare a solution against a reference implementation on generated inputs.</p></div><span className="pixel-decoration" aria-hidden="true">+ +<br />+ +</span></div>
+    {active && importOpen && <ImportCode ctx={ctx} onClose={() => setImportOpen(false)} />}
     {saveModal && <Modal title="Save your solution" onClose={() => setSaveModal(false)}><form className="form-stack" onSubmit={e => { e.preventDefault(); void save(); }}><p className="muted">Keep this solution in your account and pick up where you left off, on any device.</p><label>Solution name<input value={title} onChange={e => setTitle(e.target.value)} maxLength={100} required /></label><div className="visibility-row"><span><strong>Visibility</strong><small>{isPublic ? 'Visible on your public profile' : 'Hidden from other users'}</small></span><VisibilityToggle isPublic={isPublic} onToggle={() => setIsPublic(v => !v)} itemName="solution" /></div><ErrorBox message={error} /><button className="button primary full" disabled={saving}>{saving ? 'Saving…' : 'Save solution'}</button></form></Modal>}
     {resetModal && <Modal title="Reset this file?" onClose={() => setResetModal(false)}><p className="muted">This replaces the current code with the starter for {solution.language}. Save or export your work first if you need it.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setResetModal(false)}>Keep editing</button><button className="button primary" onClick={() => { setSolution({ ...solution, id: undefined, code: starters[solution.language] }); setResult(null); setResetModal(false); }}>Reset file</button></div></Modal>}
   </div>;

@@ -439,7 +439,7 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
   app.get('/api/templates', asyncRoute(async (req, res) => {
     const filters = templateQuerySchema.parse(req.query);
     let query = req.db.from('code_templates')
-      .select(TEMPLATE_COLS, { count: 'exact' })
+      .select(filters.view === 'clipboard' ? 'id,title,language,code' : TEMPLATE_COLS, { count: 'exact' })
       .eq('user_id', req.user.id);
     if (filters.search) {
       // Use a single parameterized filter; never interpolate user input into .or().

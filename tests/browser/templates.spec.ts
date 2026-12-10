@@ -26,7 +26,7 @@ async function mockVault(page: Page, initial: typeof sample[] = []) {
     const search = (url.searchParams.get('search') || '').toLowerCase();
     const filtered = rows.filter(row => (!search || [row.title, row.code, row.description, row.category, ...row.tags].join(' ').toLowerCase().includes(search)) && (!url.searchParams.has('language') || row.language === url.searchParams.get('language')) && (!url.searchParams.has('category') || row.category === url.searchParams.get('category')) && (!url.searchParams.has('tag') || row.tags.includes(url.searchParams.get('tag')!)));
     const pageNumber = Number(url.searchParams.get('page') || 1), pageSize = Number(url.searchParams.get('pageSize') || 12);
-    const items = filtered.slice((pageNumber - 1) * pageSize, pageNumber * pageSize).map(({ code, ...metadata }) => metadata);
+    const items = filtered.slice((pageNumber - 1) * pageSize, pageNumber * pageSize).map(({ code, ...metadata }) => url.searchParams.get('view') === 'clipboard' ? { ...metadata, code } : metadata);
     await route.fulfill({ json: { items, total: filtered.length, page: pageNumber, pageSize, hasMore: pageNumber * pageSize < filtered.length } });
   });
 }
@@ -37,6 +37,28 @@ test('guests have a direct vault page with sign-in access', async ({ page }) => 
   await expect(page.getByRole('button', { name: /^Template Vault/ })).toHaveAttribute('aria-current', 'page');
   await page.locator('.template-vault').getByRole('button', { name: 'Sign in / Sign up', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Create your account' })).toBeVisible();
+});
+
+test('Import code copies the selected vault template for pasting at the cursor', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await signedIn(page);
+  await mockVault(page, [sample]);
+  await page.goto('/');
+  const editor = page.locator('.code-panel .cm-content');
+  await editor.fill('// before\n// after');
+  await page.getByRole('button', { name: 'Import code' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: /Disjoint Set Union/ }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  expect(clipboard.replace(/\r\n/g, '\n')).toBe(sample.code);
+  await expect(editor).toHaveText('// before// after');
+  await editor.focus();
+  await page.keyboard.press('Control+Home');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Home');
+  await page.keyboard.press('Control+v');
+  await expect(editor).toContainText('// beforeint find_root');
+  await expect(editor).toContainText('}// after');
 });
 
 test('save IDE source as a template, edit it, reopen after reload, and delete', async ({ page }) => {
