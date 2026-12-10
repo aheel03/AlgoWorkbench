@@ -1,3 +1,4 @@
+import { SessionLogs } from './SessionLogs';
 import { Avatar } from './Avatar';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowBigUp, BookMarked, Calendar, Code2, Copy, Download, FileCode2, Globe, LoaderCircle, MessageSquare, PanelsTopLeft, Share2, UserRound } from 'lucide-react';
@@ -13,16 +14,17 @@ import type {
 } from './types';
 import './community.css';
 
-type Tab = 'solutions' | 'templates' | 'whiteboards' | 'posts';
+type Tab = 'solutions' | 'templates' | 'whiteboards' | 'posts' | 'session-logs';
 type PreviewState =
   | { kind: 'solution'; item: PublicSolutionDetail }
   | { kind: 'template'; item: PublicTemplateDetail }
   | { kind: 'whiteboard'; item: PublicWhiteboardDetail };
 
-export function PublicProfile({ ctx, username, active, onBack, onEditAccount, onOpenSolution, onOpenTemplateInIDE, onSaveTemplateToVault, onOpenWhiteboard, onOpenPost }: {
+export function PublicProfile({ ctx, username, active, sessionLogRevision, onBack, onEditAccount, onOpenSolution, onOpenTemplateInIDE, onSaveTemplateToVault, onOpenWhiteboard, onOpenPost }: {
   ctx: AppContext;
   username: string;
   active: boolean;
+  sessionLogRevision: number;
   onBack: () => void;
   onEditAccount: () => void;
   onOpenSolution: (solution: Solution) => void;
@@ -56,7 +58,7 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
     return () => controller.abort();
   }, [active, username, year]);
 
-  async function inspectItem(kind: Tab, id: string) {
+  async function inspectItem(kind: Exclude<Tab, 'session-logs'>, id: string) {
     if (!data) return;
     setOpeningId(id); setPreviewError(null);
     try {
@@ -148,8 +150,14 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
                 <button role="tab" aria-selected={tab === 'posts'} className={tab === 'posts' ? 'active' : ''} onClick={() => setTab('posts')}>
                   <MessageSquare size={15} /> Posts <span className="count-tag">{(data.posts ?? []).length}</span>
                 </button>
+                <button role="tab" aria-selected={tab === 'session-logs'} className={tab === 'session-logs' ? 'active' : ''} onClick={() => setTab('session-logs')}>
+                  <Download size={15} /> Session logs
+                </button>
               </div>
             </div>
+
+            {tab === 'session-logs' && <SessionLogs key={data.profile.id} ctx={ctx} username={data.profile.username}
+              isOwner={isSelf} revision={sessionLogRevision} />}
 
             {tab === 'solutions' && (
               data.solutions.length ? (

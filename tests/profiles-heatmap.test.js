@@ -69,6 +69,7 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
   };
   const activity = [];
   const pictures = new Map();
+  const sessionLogs = new Map();
   let missingMigration = false;
   const realFetch = globalThis.fetch;
 
@@ -103,7 +104,7 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
     }
     if (!owner) {
       // Simulate anon RLS: only public items.
-      if (url.pathname !== '/rest/v1/profiles' && url.pathname !== '/rest/v1/activity_events') {
+      if (!['/rest/v1/profiles', '/rest/v1/activity_events', '/rest/v1/session_logs'].includes(url.pathname)) {
         result = result.filter(r => r.is_public === true);
       }
     }
@@ -145,6 +146,23 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
 
     const method = options.method || 'GET';
     const columns = url.searchParams.get('select') || '*';
+
+    if (url.pathname === '/rest/v1/session_logs') {
+      if (method === 'POST') {
+        const log = JSON.parse(options.body);
+        assert.equal(log.user_id, user.id);
+        const key = `${log.user_id}/${log.id}`;
+        assert.match(headers.get('prefer'), /resolution=ignore-duplicates/);
+        if (!sessionLogs.has(key)) sessionLogs.set(key, { ...log, event_count: log.events.length });
+        return new Response(null, { status: 201 });
+      }
+      const rows = filterRows([...sessionLogs.values()], url, user?.id);
+      if (method === 'DELETE') {
+        for (const row of rows) if (row.user_id === user.id) sessionLogs.delete(`${row.user_id}/${row.id}`);
+        return new Response(null, { status: 204 });
+      }
+      return Response.json(rows.map(row => project(row, columns)));
+    }
 
     if (url.pathname === '/rest/v1/profile_pictures') {
       if (method === 'POST') {
@@ -259,6 +277,26 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
   assert.equal(savedPicture.headers.get('content-type'), 'image/jpeg');
   assert.deepEqual(Buffer.from(await savedPicture.arrayBuffer()), jpeg);
   assert.equal((await call(`/public/pictures/${users['session-b'].id}`)).status, 204);
+
+  const logId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  const logWrite = `/session-logs/${logId}`;
+  const logList = '/public/profiles/alice_cp/session-logs';
+  const logFile = `${logList}/${logId}`;
+  const log = { started_at: '2026-12-10T00:00:00Z', ended_at: '2026-12-10T00:00:01Z', events: [[0, 'ide', 'Page opened'], [10, 'ide', 'Key pressed']] };
+  assert.equal((await call(logWrite, { method: 'PUT', body: log })).status, 401);
+  assert.equal((await call(logWrite, { method: 'PUT', token: 'session-a', body: { ...log, events: [[1, 'ide', 'raw text']] } })).status, 400);
+  assert.equal((await call(logWrite, { method: 'PUT', token: 'session-a', body: log })).status, 204);
+  assert.equal((await call(logWrite, { method: 'PUT', token: 'session-a', body: log })).status, 204);
+  const listed = await (await call(logList)).json();
+  assert.deepEqual(listed.items, [{ id: logId, started_at: log.started_at, ended_at: log.ended_at, event_count: 2 }]);
+  const download = await call(logFile);
+  assert.match(download.headers.get('content-disposition'), /attachment; filename="session-.*\.json"/);
+  assert.deepEqual((await download.json()).events[1], { elapsed_ms: 10, page: 'ide', action: 'Key pressed' });
+  assert.equal((await call(`/public/profiles/bob_solver/session-logs/${logId}`)).status, 404);
+  await call(logWrite, { method: 'DELETE', token: 'session-b' });
+  assert.equal((await call(logFile)).status, 200);
+  assert.equal((await call(logWrite, { method: 'DELETE', token: 'session-a' })).status, 204);
+  assert.equal((await call(logFile)).status, 404);
   assert.equal((await call('/account/heatmap')).status, 401);
   assert.equal((await call('/solutions/11111111-1111-4111-8111-111111111111/visibility', { method: 'PATCH', body: { is_public: false } })).status, 401);
 

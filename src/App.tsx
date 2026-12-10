@@ -14,6 +14,7 @@ import { Visualizer } from './Visualizer';
 import { ThemePicker } from './theme';
 import { TemplateVault, type TemplateSource } from './TemplateVault';
 import { Community } from './Community';
+import { SessionRecorder } from './SessionRecorder';
 import { PublicProfile } from './PublicProfile';
 import { Forum } from './Forum';
 import { initialSolution, starters, useDraft } from './lib';
@@ -69,6 +70,7 @@ type PendingIDE = { title: string; language: Language; code: string; input?: str
 
 function Workbench({ ctx }: { ctx: AppContext }) {
   const [loc, setLoc] = useState(locationState);
+  const [sessionLogRevision, setSessionLogRevision] = useState(0);
   const [pictureVersion, setPictureVersion] = useState(0);
   const page = loc.page;
   const profileUsername = loc.profileUsername;
@@ -138,7 +140,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
       <div className="sidebar-shortcuts"><div className="nav-heading">SHORTCUTS</div><p><kbd>Ctrl</kbd> + <kbd>Enter</kbd><span>Run code</span></p><p><kbd>Ctrl</kbd> + <kbd>S</kbd><span>Save work</span></p></div>
       <div className="sidebar-bottom"><button className={`nav-item ${page === 'account' ? 'active' : ''}`} onClick={() => navigate('account')}><UserRound size={18} /><span>My account</span></button><button className="nav-item" onClick={() => setHelp(true)}><BookOpen size={18} /><span>Quick start guide</span><ExternalLink size={13} className="muted" /></button><div className="sidebar-version"><span className="status-dot" /> WORKSPACE<span>v1.0</span></div></div>
     </aside>
-    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="icon-button sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><span>Workspace</span><ChevronRight size={13} />{subtool && <><a href={pagePaths.tools} onClick={e => followToolLink(e, 'tools')}>Tools</a><ChevronRight size={13} /></>}<strong>{breadcrumb}</strong></div><div className="topbar-right"><ThemePicker />{ctx.session ? <button className="profile-button" onClick={() => navigate('account')}><Avatar className="avatar" userId={ctx.session.user.id} name={name} /><span>{name}</span></button> : <button className="button top-signin" onClick={ctx.requireAuth}><UserRound size={15} /> Sign in <span className="muted">/</span> Sign up</button>}</div></header>
+    <div className="main-shell"><header className="topbar"><div className="breadcrumbs"><button className="icon-button sidebar-toggle" aria-label={collapsed ? 'Show sidebar' : 'Hide sidebar'} onClick={() => setCollapsed(!collapsed)}>{collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}</button><span>Workspace</span><ChevronRight size={13} />{subtool && <><a href={pagePaths.tools} onClick={e => followToolLink(e, 'tools')}>Tools</a><ChevronRight size={13} /></>}<strong>{breadcrumb}</strong></div><div className="topbar-right"><ThemePicker />{ctx.session && <SessionRecorder ctx={ctx} page={page} onPublished={() => setSessionLogRevision(v => v + 1)} />}{ctx.session ? <button className="profile-button" onClick={() => navigate('account')}><Avatar className="avatar" userId={ctx.session.user.id} name={name} /><span>{name}</span></button> : <button className="button top-signin" onClick={ctx.requireAuth}><UserRound size={15} /> Sign in <span className="muted">/</span> Sign up</button>}</div></header>
       <main>
         <div hidden={page !== 'ide'}><IDE ctx={ctx} active={page === 'ide'} solution={solution} setSolution={setSolution} onSaveTemplate={() => { if (!ctx.requireAuth()) return; setIncomingTemplate({ title: solution.title, language: solution.language, code: solution.code }); navigate('templates'); }} onSaved={() => setRefresh(r => r + 1)} /></div>
         <Stress ctx={ctx} active={page === 'stress'} restored={restored} onRestored={clearRestored} />
@@ -166,6 +168,7 @@ function Workbench({ ctx }: { ctx: AppContext }) {
           onOpenProfile={username => navigate('profile', username)}
         />
         <PublicProfile
+          sessionLogRevision={sessionLogRevision}
           ctx={ctx}
           username={profileUsername}
           active={page === 'profile'}

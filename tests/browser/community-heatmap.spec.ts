@@ -64,6 +64,45 @@ function sampleHeatmap() {
   };
 }
 
+test('a signed-in recording publishes redacted events and appears on the public profile', async ({ page }) => {
+  await signedIn(page);
+  const profile = { id: uid, username: 'pixel_player', created_at: '2026-10-01T00:00:00Z' };
+  const logId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  let published = false;
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    supabaseUrl: 'https://hlgkzndgvyumoxnsaozl.supabase.co', supabasePublishableKey: 'test-key', languages: [],
+  } }));
+  await page.route('**/api/public/profiles/pixel_player?*', route => route.fulfill({ json: {
+    profile, heatmap: sampleHeatmap(), solutions: [], templates: [], whiteboards: [],
+  } }));
+  await page.route('**/api/session-logs/*', async route => {
+    const { events } = route.request().postDataJSON();
+    expect(events).toContainEqual([expect.any(Number), 'ide', 'Key pressed']);
+    expect(events).toContainEqual([expect.any(Number), 'ide', 'Reset code']);
+    expect(events).toContainEqual([expect.any(Number), 'tools', 'Page opened']);
+    expect(JSON.stringify(events)).not.toContain('private text');
+    published = true;
+    await route.fulfill({ status: 204 });
+  });
+  await page.route('**/session-logs?page=*', route => route.fulfill({ json: { hasMore: false, items: published ? [{
+    id: logId, started_at: profile.created_at, ended_at: profile.created_at, event_count: 4,
+  }] : [] } }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Start session' }).click();
+  await page.getByRole('button', { name: 'Start recording' }).click();
+  const input = page.getByRole('textbox', { name: 'Custom input' });
+  await input.pressSequentially('private text');
+  await page.getByRole('button', { name: 'Reset code' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: /^Tools/ }).click();
+  await page.getByRole('button', { name: 'Stop recording' }).click();
+  await page.getByRole('button', { name: 'Publish log' }).click();
+  await expect(page.getByText('Session log published to your profile.')).toBeVisible();
+  await page.goto('/u/pixel_player');
+  await page.getByRole('tab', { name: 'Session logs' }).click();
+  await expect(page.getByRole('link', { name: 'Download JSON' })).toHaveAttribute('href', `/api/public/profiles/pixel_player/session-logs/${logId}`);
+});
+
 test('an account picture upload produces a thumbnail that survives reload', async ({ page }) => {
   await signedIn(page);
   let picture: Buffer | undefined;

@@ -65,6 +65,8 @@ This diagnostic sends no emails and creates no accounts. It deliberately uses an
 - **Whiteboard:** pen, whole-element eraser, rectangles, ellipses, lines, arrows, multiline text, selection/moving, duplication, colors, stroke widths, shape fill, text sizes, 40-step undo/redo, clear confirmation, pan/zoom/fit, dotted/grid/plain backgrounds, snap to grid, and editable array/binary-tree/directed-graph presets. Board drafts autosave per user in the browser. Account saves can be reopened or deleted under **My boards**. Export PNG/SVG images or editable JSON; import JSON to continue a diagram.
 - **Template Vault:** private reusable code at `/templates`, stored separately from solutions. Create, edit, delete, search, and filter templates; organize by category and up to eight tags; copy or export source; save the current IDE code as a template; open templates back in the IDE. Search includes names, notes, categories, tags, and code. Drafts survive navigation and browser reloads, with confirmation before replacing unsaved edits.
 
+- **Session logs:** Signed-in users can record activity in their current tab and publish downloadable JSON on their public profile. Existing installations need the [session logs migration](supabase/migrations/20261212_session_logs.sql).
+
 ### Template Vault setup and use
 
 Use **Search public templates** in the Template Vault or the IDE import picker to find names and tags across accounts. Guests can copy code. Signed-in users can save a private copy to their vault. Existing installations also need the [public template search migration](supabase/migrations/20261211_public_template_search.sql).

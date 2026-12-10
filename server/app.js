@@ -5,7 +5,8 @@ import { createClient } from '@supabase/supabase-js';
 import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { ZodError } from 'zod';
+import { z, ZodError } from 'zod';
+import { MAX_SESSION_EVENTS, sessionPages, sessionActions } from '../shared/session-log.js';
 import {
   LANGUAGES, runSchema, stressSchema, stressStepSchema, stressReportSchema,
   solutionSchema, profileSchema, whiteboardSchema, templateSchema, templateQuerySchema,
@@ -22,6 +23,16 @@ const jobs = new Map();
 const activeRuns = new Map();
 const TEMPLATE_COLS = 'id,title,description,language,category,tags,is_public,created_at,updated_at';
 const TEMPLATE_DETAIL_COLS = 'id,title,description,language,category,tags,code,is_public,created_at,updated_at';
+const SESSION_LOG_COLS = 'id,started_at,ended_at,event_count';
+const sessionLogDbError = error => featureDbError(error, 'supabase/migrations/20261212_session_logs.sql');
+const sessionLogSchema = z.object({
+  started_at: z.iso.datetime(),
+  ended_at: z.iso.datetime(),
+  events: z.array(z.tuple([z.number().int().nonnegative(), z.enum(sessionPages), z.enum(sessionActions)])).max(MAX_SESSION_EVENTS),
+}).refine(log => {
+  const duration = Date.parse(log.ended_at) - Date.parse(log.started_at);
+  return duration >= 0 && log.events.every(([offset], i) => offset <= duration && (!i || offset >= log.events[i - 1][0]));
+}, 'Session event times must be in order and within the recording period.');
 
 const client = token => {
   if (!process.env.SUPABASE_URL || !process.env.SUPABASE_PUBLISHABLE_KEY) throw new HttpError(503, 'Supabase is not configured. Add the server environment variables.');
@@ -329,7 +340,51 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     res.type('image/jpeg').send(Buffer.from(data.jpeg, 'base64'));
   }));
 
+  app.get('/api/public/profiles/:username/session-logs', asyncRoute(async (req, res) => {
+    const db = client();
+    const profile = await findPublicProfile(db, req.params.username);
+    const page = z.coerce.number().int().min(1).max(100000).default(1).parse(req.query.page);
+    const start = (page - 1) * 20;
+    const { data, error } = await db.from('session_logs').select(SESSION_LOG_COLS)
+      .eq('user_id', profile.id).order('started_at', { ascending: false }).order('id', { ascending: false }).range(start, start + 20);
+    if (error) sessionLogDbError(error);
+    res.json({ items: data.slice(0, 20), hasMore: data.length > 20 });
+  }));
+
+  app.get('/api/public/profiles/:username/session-logs/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const db = client();
+    const profile = await findPublicProfile(db, req.params.username);
+    const { data, error } = await db.from('session_logs').select(`${SESSION_LOG_COLS},events`)
+      .eq('user_id', profile.id).eq('id', id).maybeSingle();
+    if (error) sessionLogDbError(error);
+    if (!data) throw new HttpError(404, 'Session log not found.');
+    const file = {
+      profile: profile.username, started_at: data.started_at, ended_at: data.ended_at,
+      events: data.events.map(([elapsed_ms, page, action]) => ({ elapsed_ms, page, action })),
+    };
+    res.attachment(`session-${id}.json`).type('application/json').send(JSON.stringify(file, null, 2));
+  }));
+
   app.use('/api', auth);
+  app.put('/api/session-logs/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const fields = sessionLogSchema.parse(req.body);
+    try { await ensureProfile(req.db, req.user); }
+    catch (error) { dbError(error); }
+    const { error } = await req.db.from('session_logs').upsert(
+      { ...fields, id, user_id: req.user.id }, { onConflict: 'user_id,id', ignoreDuplicates: true },
+    );
+    if (error) sessionLogDbError(error);
+    res.status(204).end();
+  }));
+
+  app.delete('/api/session-logs/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const { error } = await req.db.from('session_logs').delete().eq('user_id', req.user.id).eq('id', id);
+    if (error) sessionLogDbError(error);
+    res.status(204).end();
+  }));
   app.put('/api/profile/picture', asyncRoute(async (req, res) => {
     const jpeg = req.body?.jpeg;
     if (typeof jpeg !== 'string' || jpeg.length > 65536 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) {

@@ -1,0 +1,9 @@
+.session-control.recording { color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border); }
+.session-control.recording svg { fill: currentColor; }
+.session-log-list { padding: 16px; }
+.session-log-row { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 12px; padding: 12px 0; }
+.session-log-row + .session-log-row { border-top: 1px solid var(--border); }
+@media (max-width: 1000px) {
+  .session-control span { display: none; }
+  .session-control { padding-inline: 8px; }
+}
