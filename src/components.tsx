@@ -20,9 +20,8 @@ const syntax = syntaxHighlighting(HighlightStyle.define([
   { tag: tags.comment, color: 'var(--subtle)', fontStyle: 'italic' },
   { tag: tags.meta, color: 'var(--green)' },
 ]));
-const editorColors = { '&': { color: 'var(--text)' }, '.cm-tooltip': { color: 'var(--text)', backgroundColor: 'var(--surface-raised)', borderColor: 'var(--border)' } };
-const customDark = [EditorView.theme(editorColors, { dark: true }), syntax];
-const customLight = [EditorView.theme(editorColors), syntax];
+const customDark = [EditorView.theme({}, { dark: true }), syntax];
+const customLight = [EditorView.theme({}, { dark: false }), syntax];
 
 export function LanguageSelect({ value, onChange, label = 'Programming language' }: { value: Language; onChange: (l: Language) => void; label?: string }) {
   return <select aria-label={label} value={value} onChange={e => onChange(e.target.value as Language)}>{Object.entries(languageNames).map(([id, name]) => <option key={id} value={id}>{name}</option>)}</select>;

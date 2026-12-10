@@ -47,6 +47,33 @@
 .theme-toggle select { width: auto; min-height: 0; padding: 0; background: transparent; border: 0; color: var(--text); font: inherit; cursor: pointer; }
 .theme-toggle option { color: var(--text); background: var(--panel); }
 .theme-toggle:focus-within { outline: 2px solid var(--green); outline-offset: 2px; }
+
+/* Resolve editor chrome and unhighlighted text from the same palette as the canvas. */
+.cm-editor { color: var(--text) !important; }
+.cm-editor .cm-panels,
+.cm-editor .cm-tooltip {
+  color: var(--text);
+  background-color: var(--surface-raised);
+  border-color: var(--border);
+}
+.cm-editor .cm-button,
+.cm-editor .cm-textfield {
+  color: var(--text);
+  background: var(--input-bg);
+  border: 1px solid var(--control-border);
+}
+.cm-editor .cm-button:hover { background: var(--surface-hover); }
+.cm-editor .cm-searchMatch,
+.cm-editor .cm-selectionMatch { background-color: var(--selection); }
+.cm-editor .cm-searchMatch-selected {
+  background-color: var(--accent-bg);
+  outline: 1px solid var(--green);
+}
+.cm-editor .cm-tooltip-autocomplete > ul > li[aria-selected="true"] {
+  color: var(--text);
+  background-color: var(--selection);
+}
+
 @media (max-width: 620px) {
   .theme-toggle { width: 34px; justify-content: center; }
   .theme-toggle select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
