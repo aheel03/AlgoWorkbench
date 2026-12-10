@@ -290,7 +290,7 @@
   padding: 24px;
   margin-bottom: 24px;
 }
-.profile-banner .large-avatar { margin-bottom: 0; flex-shrink: 0; }
+.profile-banner .large-avatar { width: 80px; height: 80px; margin-bottom: 0; flex-shrink: 0; }
 .profile-identity h1 { margin-bottom: 8px; }
 .profile-meta {
   display: flex;
