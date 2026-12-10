@@ -1,3 +1,4 @@
+import { PublicTemplateSearch } from './PublicTemplateSearch';
 import { useEffect, useState } from 'react';
 import { ClipboardCopy } from 'lucide-react';
 import { Modal, ErrorBox } from './components';
@@ -8,12 +9,14 @@ type ClipboardTemplate = Pick<CodeTemplate, 'id' | 'title' | 'language' | 'code'
 type Results = { items: ClipboardTemplate[]; hasMore: boolean };
 
 export function ImportCode({ ctx, onClose }: { ctx: AppContext; onClose: () => void }) {
+  const [publicSearch, setPublicSearch] = useState(!ctx.session);
   const [page, setPage] = useState(1);
   const [results, setResults] = useState<Results | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [copying, setCopying] = useState(false);
   const { client, session } = ctx;
   useEffect(() => {
+    if (publicSearch || !session) return;
     const controller = new AbortController();
     setResults(null);
     setError(null);
@@ -21,7 +24,7 @@ export function ImportCode({ ctx, onClose }: { ctx: AppContext; onClose: () => v
       .then(data => { if (!controller.signal.aborted) setResults(data); })
       .catch(e => { if (!controller.signal.aborted) setError(errorMessage(e)); });
     return () => controller.abort();
-  }, [client, session?.user.id, page]);
+  }, [client, session?.user.id, page, publicSearch]);
 
   async function copy(template: ClipboardTemplate) {
     setCopying(true);
@@ -36,8 +39,10 @@ export function ImportCode({ ctx, onClose }: { ctx: AppContext; onClose: () => v
     }
   }
 
+  if (publicSearch) return <PublicTemplateSearch ctx={ctx} onClose={onClose} />;
   return <Modal title="Import code" onClose={onClose}>
     <p className="muted">Choose a saved template to copy its code, then paste it anywhere in the editor.</p>
+    <button className="button secondary" onClick={() => setPublicSearch(true)}>Search public templates</button>
     <ErrorBox message={error} />
     {!results && !error && <p role="status">Loading templates…</p>}
     {results && <>

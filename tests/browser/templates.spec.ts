@@ -39,6 +39,39 @@ test('guests have a direct vault page with sign-in access', async ({ page }) => 
   await expect(page.getByRole('dialog', { name: 'Create your account' })).toBeVisible();
 });
 
+test('guests find a public template by tag from the IDE and copy it', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+  await page.route('**/api/public/templates?**', route => {
+    expect(new URL(route.request().url()).searchParams.get('search')).toBe('sieve');
+    return route.fulfill({ json: { items: [{ ...sample, title: 'Primes', username: 'alice', tags: ['sieve'] }], hasMore: false } });
+  });
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Import code' }).click();
+  await page.getByRole('searchbox').fill('sieve');
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.getByText('#sieve')).toBeVisible();
+  await dialog.getByRole('button', { name: 'Copy code' }).click();
+  expect((await page.evaluate(() => navigator.clipboard.readText())).replace(/\r\n/g, '\n')).toBe(sample.code);
+});
+
+test('saving a public search result adds a private copy to the personal vault', async ({ page }) => {
+  await signedIn(page);
+  await mockVault(page);
+  await page.route('**/api/public/templates?**', route => route.fulfill({ json: { items: [{ ...sample, username: 'alice' }], hasMore: false } }));
+  await page.goto('/templates');
+  await page.getByRole('button', { name: 'Search public templates' }).click();
+  await page.getByRole('searchbox').fill('union');
+  const saving = page.waitForRequest(r => r.url().endsWith('/api/templates') && r.method() === 'POST');
+  await page.getByRole('button', { name: 'Save to my vault' }).click();
+  const copy = (await saving).postDataJSON();
+  expect(copy.is_public).toBe(false);
+  expect(copy.code).toBe(sample.code);
+  expect(copy.id).toBeUndefined();
+  await expect(page.getByRole('button', { name: 'Saved to vault' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Close dialog' }).click();
+  await expect(page.getByRole('button', { name: 'Open template Disjoint Set Union' })).toBeVisible();
+});
+
 test('Import code copies the selected vault template for pasting at the cursor', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await signedIn(page);

@@ -151,6 +151,17 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
   app.use('/api', rateLimit({ windowMs: 60000, limit: 150, standardHeaders: 'draft-7', legacyHeaders: false, message: { error: 'Too many requests. Please wait a minute.' } }));
 
   // Public community profiles & activity endpoints (guest-accessible, strictly read-only on public fields).
+  app.get('/api/public/templates', asyncRoute(async (req, res) => {
+    const { search, page } = templateQuerySchema.pick({ search: true, page: true }).parse(req.query);
+    const pageSize = 8;
+    if (!search) return res.json({ items: [], hasMore: false });
+    const start = (page - 1) * pageSize;
+    const { data, error } = await client().rpc('search_public_templates', { term: search })
+      .order('updated_at', { ascending: false }).order('id', { ascending: false }).range(start, start + pageSize);
+    if (error?.code === 'PGRST202') throw new HttpError(503, 'Apply supabase/migrations/20261211_public_template_search.sql to enable public template search.');
+    if (error) templateDbError(error);
+    res.json({ items: data.slice(0, pageSize), hasMore: data.length > pageSize });
+  }));
   app.get('/api/public/profiles', asyncRoute(async (req, res) => {
     const { search, page, pageSize } = publicProfilesQuerySchema.parse(req.query);
     const db = client();

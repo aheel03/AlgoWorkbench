@@ -67,6 +67,8 @@ This diagnostic sends no emails and creates no accounts. It deliberately uses an
 
 ### Template Vault setup and use
 
+Use **Search public templates** in the Template Vault or the IDE import picker to find names and tags across accounts. Guests can copy code. Signed-in users can save a private copy to their vault. Existing installations also need the [public template search migration](supabase/migrations/20261211_public_template_search.sql).
+
 Existing installations must run **[supabase/migrations/20261208_code_templates.sql](supabase/migrations/20261208_code_templates.sql)** once in the Supabase SQL Editor. It adds `code_templates`, its indexes, a trigger that maintains searchable text and update timestamps, and RLS policies. Each record belongs to one Supabase Auth user. No new environment variables are needed.
 
 Open **Template Vault** in the navigation or visit `/templates` directly. Sign in, click **New template**, and enter a name, language, category, optional comma-separated tags and notes, and source code. Click **Save template** or press `Ctrl+S` / `Cmd+S`. Use search and language filtering to find templates; click category or tag chips to restrict the list. Lists are paginated, and source code is loaded only when a template is opened.

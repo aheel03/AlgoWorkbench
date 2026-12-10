@@ -1,3 +1,4 @@
+import { PublicTemplateSearch } from './PublicTemplateSearch';
 import { useEffect, useRef, useState } from 'react';
 import { BookMarked, Plus, Search, RefreshCw, Save, Code2, Copy, Download, Trash2, LoaderCircle, X, ChevronLeft, ChevronRight, Tag, Folder } from 'lucide-react';
 import { Editor, LanguageSelect, Modal, ErrorBox, VisibilityToggle } from './components';
@@ -16,6 +17,7 @@ const emptyPage: TemplatePage = { items: [], total: 0, page: 1, pageSize: 12, ha
 export function TemplateVault({ ctx, active, incoming, onIncomingHandled, onOpen }: {
   ctx: AppContext; active: boolean; incoming: TemplateSource | null; onIncomingHandled: () => void; onOpen: (source: TemplateSource) => void;
 }) {
+  const [publicSearch, setPublicSearch] = useState(false);
   const [draft, setDraft] = useDraft<TemplateDraft>(`awb-template-${ctx.owner}`, blank);
   const [baseline, setBaseline] = useState(() => {
     try { return localStorage.getItem(`awb-template-saved-${ctx.owner}`) || fingerprint(blank); } catch { return fingerprint(blank); }
@@ -159,7 +161,7 @@ export function TemplateVault({ ctx, active, incoming, onIncomingHandled, onOpen
   }
 
   return <div className="page-content template-vault" hidden={!active}>
-    <div className="page-heading vault-heading"><div className="eyebrow"><span className="tiny-square" /> TEMPLATE VAULT</div>{ctx.session && <div className="actions"><button className="button secondary" aria-label="Refresh templates" disabled={loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh</button><button className="button primary" onClick={() => confirmReplace(() => replace(blank))}><Plus size={15} /> New template</button></div>}</div>
+    <div className="page-heading vault-heading"><div className="eyebrow"><span className="tiny-square" /> TEMPLATE VAULT</div><div className="actions"><button className="button secondary" onClick={() => setPublicSearch(true)}><Search size={15} /> Search public templates</button>{ctx.session && <><button className="button secondary" aria-label="Refresh templates" disabled={loading} onClick={() => setRefresh(value => value + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''} /> Refresh</button><button className="button primary" onClick={() => confirmReplace(() => replace(blank))}><Plus size={15} /> New template</button></>}</div></div>
     {!ctx.session ? <div className="panel empty-library"><BookMarked size={36} /><h2>Sign in to use the Template Vault</h2><p>Save reusable code and manage whether each template is public or private.</p><button className="button primary" onClick={ctx.requireAuth}>Sign in / Sign up</button></div> : <>
       <div className="vault-filters"><label className="vault-search"><Search size={17} /><input aria-label="Search templates" placeholder="Search names, tags, notes, or code" maxLength={200} value={search} onChange={e => { setSearch(e.target.value); setPage(1); }} /></label><select aria-label="Filter templates by language" value={language} onChange={e => { setLanguage(e.target.value as Language | ''); setPage(1); }}><option value="">All languages</option>{Object.entries(languageNames).map(([value, name]) => <option key={value} value={value}>{name}</option>)}</select></div>
       {(category || tag) && <div className="vault-active-filters">{category && <button onClick={() => filterCategory('')}><Folder size={13} />{category}<X size={13} /></button>}{tag && <button onClick={() => filterTag('')}><Tag size={13} />{tag}<X size={13} /></button>}<button className="text-button" onClick={clearFilters}>Clear filters</button></div>}
@@ -177,6 +179,7 @@ export function TemplateVault({ ctx, active, incoming, onIncomingHandled, onOpen
         </section> : <div className="panel empty-library vault-empty-editor"><Code2 size={35} /><h2>Select a template</h2><p>Open a saved template to view or edit its code, or create a new one.</p><button className="button secondary" onClick={() => replace(blank)}><Plus size={15} /> New template</button>{error && <ErrorBox message={error} />}</div>}
       </div>
     </>}
+    {active && publicSearch && <PublicTemplateSearch ctx={ctx} onClose={() => setPublicSearch(false)} onSaved={() => setRefresh(v => v + 1)} />}
     {pendingReplace && <Modal title="Discard template edits?" onClose={() => setPendingReplace(null)}><p className="muted">This template has unsaved changes. Save or export it before replacing the draft.</p><div className="actions modal-actions"><button className="button secondary" onClick={() => setPendingReplace(null)}>Keep editing</button><button className="button primary" onClick={() => { pendingReplace(); setPendingReplace(null); }}>Discard changes</button></div></Modal>}
     {pendingDelete && <Modal title="Delete template?" onClose={() => { if (!deleting) setPendingDelete(null); }}><p className="muted">Permanently delete “{pendingDelete.title}” from your vault?</p><ErrorBox message={error} /><div className="actions modal-actions"><button className="button secondary" disabled={deleting} onClick={() => setPendingDelete(null)}>Cancel</button><button className="button danger" disabled={deleting} onClick={() => void remove()}>{deleting ? 'Deleting…' : 'Delete template'}</button></div></Modal>}
   </div>;
