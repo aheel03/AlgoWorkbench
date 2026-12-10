@@ -316,9 +316,147 @@ export function syncLayoutNodes(previousMap, nodes) {
   return next;
 }
 
+// Shortest-path distances set the ideal geometric distance between each pair.
+// Lay components out independently so disconnected vertices do not converge on one center.
+export function arrangeGraph(parsed, layout, options = {}) {
+  const { edgeLength, nodeRadius, mode, sourceId } = { ...defaultGraphOptions, ...options };
+  const spacing = Math.max(edgeLength, nodeRadius * 3);
+  const neighbors = new Map(parsed.nodes.map(({ id }) => [id, new Set()]));
+  for (const { source, target } of parsed.edges) {
+    if (source === target) continue;
+    neighbors.get(source).add(target);
+    neighbors.get(target).add(source);
+  }
+  function traverse(root) {
+    const ids = [root], depths = new Map([[root, 0]]);
+    for (let i = 0; i < ids.length; i++) {
+      for (const next of neighbors.get(ids[i])) {
+        if (depths.has(next)) continue;
+        depths.set(next, depths.get(ids[i]) + 1);
+        ids.push(next);
+      }
+    }
+    return { ids, depths };
+  }
+  const visited = new Set(), boxes = [];
+  for (const { id } of parsed.nodes) {
+    if (visited.has(id)) continue;
+    const component = traverse(id).ids;
+    for (const member of component) visited.add(member);
+    const root = mode === 'flow' && component.includes(sourceId) ? sourceId :
+      component.reduce((best, next) => neighbors.get(next).size > neighbors.get(best).size ? next : best);
+    const { ids, depths } = traverse(root);
+    // Give each BFS branch a contiguous angular sector, including its descendants.
+    const children = new Map(ids.map(key => [key, []]));
+    for (const key of ids.slice(1)) {
+      const parent = [...neighbors.get(key)].find(n => depths.get(n) === depths.get(key) - 1);
+      children.get(parent).push(key);
+    }
+    const leaves = new Map();
+    for (const key of [...ids].reverse()) {
+      leaves.set(key, Math.max(1, children.get(key).reduce((sum, child) => sum + leaves.get(child), 0)));
+    }
+    const points = new Map();
+    function seed(key, start, span) {
+      const angle = start + span / 2;
+      const radius = spacing * depths.get(key);
+      points.set(key, { x: radius * Math.cos(angle), y: radius * Math.sin(angle) });
+      for (const child of children.get(key)) {
+        const arc = span * leaves.get(child) / leaves.get(key);
+        seed(child, start, arc);
+        start += arc;
+      }
+    }
+    seed(root, -Math.PI, 2 * Math.PI);
+    const positions = ids.map(key => points.get(key));
+    const cycle = ids.length >= 3 && ids.every(key => neighbors.get(key).size === 2);
+    if (cycle) {
+      // Walking around a simple cycle avoids folding its two BFS branches onto a line.
+      const radius = spacing / (2 * Math.sin(Math.PI / ids.length));
+      let prev = null, key = root;
+      for (let i = 0; i < ids.length; i++) {
+        const angle = i * 2 * Math.PI / ids.length;
+        const point = points.get(key);
+        point.x = radius * Math.cos(angle);
+        point.y = radius * Math.sin(angle);
+        const next = [...neighbors.get(key)].find(n => n !== prev);
+        prev = key;
+        key = next;
+      }
+    }
+    const distances = cycle ? [] : ids.map(key => {
+      const row = traverse(key).depths;
+      return ids.map(other => row.get(other));
+    });
+    // Stress majorization: near neighbors exert more influence than distant vertices.
+    for (let iter = 0; !cycle && iter < 36 && ids.length > 1; iter++) {
+      const next = positions.map((a, i) => {
+        let x = 0, y = 0, sum = 0;
+        for (let j = 0; j < positions.length; j++) {
+          if (i === j) continue;
+          const b = positions[j], hops = distances[i][j];
+          const dx = a.x - b.x, dy = a.y - b.y;
+          const scale = spacing * hops / Math.max(0.001, Math.hypot(dx, dy));
+          const weight = 1 / (hops * hops);
+          x += weight * (b.x + dx * scale);
+          y += weight * (b.y + dy * scale);
+          sum += weight;
+        }
+        return { x: (a.x + x / sum) / 2, y: (a.y + y / sum) / 2 };
+      });
+      positions.splice(0, positions.length, ...next);
+    }
+    // Make room for the actual circles, including when live physics is paused.
+    const clearance = nodeRadius * 2 + 12;
+    for (let pass = 0; pass < 16; pass++) {
+      let worst = 0;
+      for (let i = 0; i < positions.length; i++) {
+        for (let j = i + 1; j < positions.length; j++) {
+          const a = positions[i], b = positions[j];
+          const dx = b.x - a.x, dy = b.y - a.y;
+          const length = Math.hypot(dx, dy);
+          if (length >= clearance) continue;
+          const gap = clearance - length;
+          worst = Math.max(worst, gap);
+          const x = (length ? dx / length : 1) * gap / 2;
+          const y = (length ? dy / length : 0) * gap / 2;
+          a.x -= x; a.y -= y; b.x += x; b.y += y;
+        }
+      }
+      if (worst < 0.5) break;
+    }
+    const xs = positions.map(p => p.x), ys = positions.map(p => p.y);
+    const left = Math.min(...xs), top = Math.min(...ys);
+    boxes.push({ ids, positions, left, top, width: Math.max(...xs) - left + spacing, height: Math.max(...ys) - top + spacing });
+  }
+  const rowLimit = Math.sqrt(boxes.reduce((area, b) => area + b.width * b.height, 0) * 1.6);
+  let x = 0, y = 0, rowHeight = 0;
+  for (const box of boxes) {
+    if (x && x + box.width > rowLimit) { x = 0; y += rowHeight; rowHeight = 0; }
+    let originX = x - box.left, originY = y - box.top;
+    const pin = box.ids.findIndex(id => layout.get(id).pinned);
+    if (pin >= 0) {
+      const fixed = layout.get(box.ids[pin]);
+      originX = fixed.x - box.positions[pin].x;
+      originY = fixed.y - box.positions[pin].y;
+    }
+    box.ids.forEach((id, i) => {
+      const node = layout.get(id);
+      if (node.pinned) return;
+      node.x = node.anchorX = originX + box.positions[i].x;
+      node.y = node.anchorY = originY + box.positions[i].y;
+      node.vx = node.vy = 0;
+    });
+    x += box.width;
+    rowHeight = Math.max(rowHeight, box.height);
+  }
+  return layout;
+}
+
 export function stepForceLayout(layoutMap, edges, params = {}) {
   const {
     edgeLength = 130,
+    nodeRadius = 22,
     gravity = 0.018,
     repulsion = 2100,
     spring = 0.024,
@@ -331,7 +469,10 @@ export function stepForceLayout(layoutMap, edges, params = {}) {
   if (!list.length) return { energy: 0, settled: true };
 
   const stepScale = Math.max(0.1, Math.min(2, dt));
-  const forces = new Map(list.map(node => [node.id, { fx: -gravity * node.x, fy: -gravity * node.y }]));
+  const forces = new Map(list.map(node => [node.id, {
+    fx: node.anchorX === undefined ? -gravity * node.x : 0.09 * (node.anchorX - node.x),
+    fy: node.anchorY === undefined ? -gravity * node.y : 0.09 * (node.anchorY - node.y),
+  }]));
 
   for (let i = 0; i < list.length; i++) {
     const a = list[i];
@@ -350,7 +491,7 @@ export function stepForceLayout(layoutMap, edges, params = {}) {
       }
       const clampedSq = Math.max(distSq, 16);
       const dist = Math.sqrt(clampedSq);
-      const mag = repulsion / clampedSq;
+      const mag = repulsion / clampedSq + Math.max(0, 2 * nodeRadius + 12 - dist) * 0.5;
       const fx = (dx / dist) * mag;
       const fy = (dy / dist) * mag;
       fa.fx -= fx;
@@ -394,8 +535,8 @@ export function stepForceLayout(layoutMap, edges, params = {}) {
       node.vx = (node.vx / speed) * maxStep;
       node.vy = (node.vy / speed) * maxStep;
     }
-    node.x = Math.max(-15000, Math.min(15000, node.x + node.vx * stepScale));
-    node.y = Math.max(-15000, Math.min(15000, node.y + node.vy * stepScale));
+    node.x += node.vx * stepScale;
+    node.y += node.vy * stepScale;
     energy += node.vx * node.vx + node.vy * node.vy;
   }
 
@@ -492,7 +633,7 @@ export function arrangeAsTree(parsed, layoutMap, options = {}) {
   const yOffset = (maxDepth * levelY) / 2;
   for (const node of nodes) {
     const pos = layoutMap.get(node.id);
-    if (pos) pos.y -= yOffset;
+    if (pos) { pos.y -= yOffset; pos.anchorX = pos.x; pos.anchorY = pos.y; }
   }
 
   return layoutMap;

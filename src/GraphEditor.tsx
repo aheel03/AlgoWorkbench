@@ -3,6 +3,7 @@ import { Share2, Play, Pause, Shuffle, ZoomIn, ZoomOut, Scan, Pin, PinOff, GitFo
 import {
   GRAPH_PRESETS,
   arrangeAsTree,
+  arrangeGraph,
   defaultGraphOptions,
   edgeGeometry,
   edgeVisualState,
@@ -71,22 +72,24 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
   const [, setFrame] = useState(0);
 
   const surface = useRef<SVGSVGElement>(null);
+  const world = useRef<SVGGElement>(null);
   const layoutRef = useRef<Map<string, LayoutNode>>(new Map());
   const dragRef = useRef<{ kind: 'node'; id: string; pointerId: number; startX: number; startY: number; offsetX: number; offsetY: number; moved: boolean } | { kind: 'pan'; pointerId: number; startX: number; startY: number; view: View } | null>(null);
   const rafRef = useRef(0);
-  const didInitialFit = useRef(false);
+  const lastLayout = useRef('');
   const gridId = useId().replace(/:/g, '');
 
+  const [presetRevision, setPresetRevision] = useState(0);
   const parsed = useMemo(() => parseGraphInput(draft.input, {
     mode: draft.mode,
     firstLineHeader: draft.firstLineHeader,
     zeroIndexed: draft.zeroIndexed,
     sourceId: draft.sourceId,
     sinkId: draft.sinkId,
-  }), [draft.input, draft.mode, draft.firstLineHeader, draft.zeroIndexed, draft.sourceId, draft.sinkId]);
+  }), [draft.input, draft.mode, draft.firstLineHeader, draft.zeroIndexed, draft.sourceId, draft.sinkId, presetRevision]);
 
-  const physicsRef = useRef({ active, gravity: draft.gravity, edgeLength: draft.edgeLength, edges: parsed.edges });
-  physicsRef.current = { active, gravity: draft.gravity, edgeLength: draft.edgeLength, edges: parsed.edges };
+  const physicsRef = useRef({ active, gravity: draft.gravity, edgeLength: draft.edgeLength, nodeRadius: draft.nodeRadius, edges: parsed.edges });
+  physicsRef.current = { active, gravity: draft.gravity, edgeLength: draft.edgeLength, nodeRadius: draft.nodeRadius, edges: parsed.edges };
 
   function wakePhysics() {
     const { active: isActive, gravity } = physicsRef.current;
@@ -101,6 +104,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
       const activeDragId = dragRef.current?.kind === 'node' ? dragRef.current.id : null;
       const result = stepForceLayout(layoutRef.current, current.edges, {
         edgeLength: current.edgeLength,
+        nodeRadius: current.nodeRadius,
         dt,
         activeDragId,
       });
@@ -112,12 +116,6 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
     rafRef.current = requestAnimationFrame(tick);
   }
 
-  useEffect(() => {
-    layoutRef.current = syncLayoutNodes(layoutRef.current, parsed.nodes);
-    wakePhysics();
-    setFrame(f => f + 1);
-  }, [parsed]);
-
   function fit() {
     const rect = surface.current?.getBoundingClientRect();
     if (!rect || !parsed.nodes.length) {
@@ -125,7 +123,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
       return;
     }
     const bounds = graphBounds(parsed.nodes, layoutRef.current, draft.nodeRadius + 48);
-    const nextZoom = Math.max(0.25, Math.min(1.6, rect.width / bounds.width, rect.height / bounds.height));
+    const nextZoom = Math.min(1.6, rect.width / bounds.width, rect.height / bounds.height);
     setView({
       zoom: nextZoom,
       x: (rect.width - bounds.width * nextZoom) / 2 - bounds.x * nextZoom,
@@ -133,15 +131,27 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
     });
   }
 
+  // Weight, label and color edits preserve the layout and the current viewport.
+  const topology = useMemo(() => JSON.stringify([
+    parsed.nodes.map(n => n.id), parsed.edges.map(e => [e.source, e.target]),
+    draft.mode, draft.mode === 'flow' ? draft.sourceId : '', draft.nodeRadius, draft.edgeLength,
+  ]), [parsed, draft.mode, draft.sourceId, draft.nodeRadius, draft.edgeLength]);
+
+  function autoArrange() {
+    arrangeGraph(parsed, layoutRef.current, draft);
+    setFrame(f => f + 1);
+    fit();
+    wakePhysics();
+  }
+
   useEffect(() => {
-    if (!active) return;
-    if (!didInitialFit.current) {
-      didInitialFit.current = true;
-      // Settle initial positions briefly so the first render frames nicely.
-      for (let i = 0; i < 60; i++) stepForceLayout(layoutRef.current, parsed.edges, { edgeLength: draft.edgeLength });
-      fit();
-    }
-  }, [active]);
+    if (!active || lastLayout.current === topology) return;
+    const initial = !lastLayout.current;
+    lastLayout.current = topology;
+    layoutRef.current = syncLayoutNodes(layoutRef.current, parsed.nodes);
+    if (draft.gravity || initial) autoArrange();
+    else setFrame(f => f + 1);
+  }, [active, topology, parsed]);
 
   useEffect(() => {
     if (!active || !draft.gravity) {
@@ -158,14 +168,14 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
         rafRef.current = 0;
       }
     };
-  }, [active, draft.gravity, draft.edgeLength, parsed.edges]);
+  }, [active, draft.gravity, draft.edgeLength, draft.nodeRadius, parsed.edges]);
 
   function zoom(factor: number, anchor?: { x: number; y: number }) {
     const rect = surface.current?.getBoundingClientRect();
     if (!rect) return;
     const point = anchor || { x: rect.width / 2, y: rect.height / 2 };
     setView(current => {
-      const next = Math.max(0.2, Math.min(3, current.zoom * factor));
+      const next = Math.max(Math.min(0.02, current.zoom), Math.min(3, current.zoom * factor));
       const ratio = next / current.zoom;
       return {
         zoom: next,
@@ -192,18 +202,14 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
     return () => canvas.removeEventListener('wheel', wheel);
   }, [active]);
 
-  function toWorld(clientX: number, clientY: number, currentView = view) {
-    const rect = surface.current!.getBoundingClientRect();
-    return {
-      x: (clientX - rect.left - currentView.x) / currentView.zoom,
-      y: (clientY - rect.top - currentView.y) / currentView.zoom,
-    };
+  function toWorld(clientX: number, clientY: number) {
+    return new DOMPoint(clientX, clientY).matrixTransform(world.current!.getScreenCTM()!.inverse());
   }
 
   function pointerDown(event: ReactPointerEvent<SVGSVGElement>) {
     if (dragRef.current || event.button > 1) return;
     event.preventDefault();
-    surface.current?.focus();
+    surface.current?.focus({ preventScroll: true });
     const pt = toWorld(event.clientX, event.clientY);
     const hitNode = [...parsed.nodes].reverse().find(node => {
       const pos = layoutRef.current.get(node.id);
@@ -235,8 +241,8 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
     const pos = layoutRef.current.get(drag.id);
     if (!pos) return;
     if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) < 4) return;
-    pos.x = Math.max(-15000, Math.min(15000, pt.x + drag.offsetX));
-    pos.y = Math.max(-15000, Math.min(15000, pt.y + drag.offsetY));
+    pos.x = pt.x + drag.offsetX;
+    pos.y = pt.y + drag.offsetY;
     pos.vx = 0;
     pos.vy = 0;
     drag.moved = true;
@@ -251,6 +257,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
       const pos = layoutRef.current.get(drag.id);
       if (pos) {
         if (!drag.moved) pos.pinned = !pos.pinned;
+        else { pos.anchorX = pos.x; pos.anchorY = pos.y; }
         pos.vx = 0;
         pos.vy = 0;
       }
@@ -268,7 +275,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
       node.vy += (Math.random() - 0.5) * 24;
     }
     if (!draft.gravity) {
-      for (let i = 0; i < 40; i++) stepForceLayout(layoutRef.current, parsed.edges, { edgeLength: draft.edgeLength });
+      for (let i = 0; i < 40; i++) stepForceLayout(layoutRef.current, parsed.edges, { edgeLength: draft.edgeLength, nodeRadius: draft.nodeRadius });
     }
     wakePhysics();
     setFrame(f => f + 1);
@@ -299,6 +306,8 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
   function applyPreset(key: keyof typeof GRAPH_PRESETS) {
     const preset = GRAPH_PRESETS[key];
     setPresetKey('');
+    setPresetRevision(v => v + 1);
+    lastLayout.current = '';
     layoutRef.current.clear();
     setDraft(current => ({
       ...current,
@@ -309,10 +318,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
       sourceId: preset.sourceId,
       sinkId: preset.sinkId,
     }));
-    setTimeout(() => {
-      for (let i = 0; i < 65; i++) stepForceLayout(layoutRef.current, parseGraphInput(preset.input, preset).edges, { edgeLength: draft.edgeLength });
-      fit();
-    }, 0);
+
   }
 
   function themePalette() {
@@ -637,6 +643,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
               {draft.gravity ? <Pause size={14} /> : <Play size={14} />}
               {draft.gravity ? 'Gravity ON' : 'Gravity OFF'}
             </button>
+            <button type="button" className="button secondary" onClick={autoArrange} disabled={!parsed.nodes.length}>Auto arrange</button>
             <button type="button" className="button secondary" onClick={shake} disabled={!parsed.nodes.length}>
               <Shuffle size={14} /> Shake
             </button>
@@ -666,7 +673,7 @@ export function GraphEditor({ ctx, active, onSendToWhiteboard }: {
               </pattern>
             </defs>
             <rect width="100%" height="100%" fill={`url(#${gridId})`} pointerEvents="none" />
-            <g transform={`translate(${view.x},${view.y}) scale(${view.zoom})`}>
+            <g ref={world} transform={`translate(${view.x},${view.y}) scale(${view.zoom})`}>
               {parsed.edges.map(edge => {
                 const s = layoutRef.current.get(edge.source);
                 const t = layoutRef.current.get(edge.target);

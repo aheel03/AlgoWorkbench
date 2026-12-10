@@ -53,6 +53,8 @@ export type LayoutNode = {
   vx: number;
   vy: number;
   pinned: boolean;
+  anchorX?: number;
+  anchorY?: number;
 };
 
 export const MAX_GRAPH_NODES: number;
@@ -74,6 +76,7 @@ export function stepForceLayout(
   edges: GraphEdge[],
   params?: {
     edgeLength?: number;
+    nodeRadius?: number;
     gravity?: number;
     repulsion?: number;
     spring?: number;
@@ -82,6 +85,7 @@ export function stepForceLayout(
     activeDragId?: string | null;
   },
 ): { energy: number; settled: boolean };
+export function arrangeGraph(parsed: ParsedGraph, layout: Map<string, LayoutNode>, options?: Partial<GraphOptions>): Map<string, LayoutNode>;
 export function arrangeAsTree(parsed: ParsedGraph, layoutMap: Map<string, LayoutNode>, options?: Partial<GraphOptions>): Map<string, LayoutNode>;
 export function edgeGeometry(
   edge: GraphEdge,

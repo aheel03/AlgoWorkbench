@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   parseGraphInput,
   syncLayoutNodes,
+  arrangeGraph,
   stepForceLayout,
   arrangeAsTree,
   edgeGeometry,
@@ -84,6 +85,40 @@ test('force-directed gravity simulation converges without NaN', () => {
   assert.ok(lastEnergy < 1);
   for (const node of layout.values()) {
     assert.ok(Number.isFinite(node.x) && Number.isFinite(node.y));
+  }
+});
+
+test('automatic layout keeps branches and cycle edges clear with gravity running', () => {
+  const ring = Array.from({ length: 20 }, (_, i) => `${i} ${(i + 1) % 20}`).join('\n');
+  for (const input of ['1 2\n2 3\n3 4\n4 5\n3 6\n6 7', ring + '\na b\nb c\nc a\nisolated']) {
+    const graph = parseGraphInput(input);
+    const positions = syncLayoutNodes(null, graph.nodes);
+    arrangeGraph(graph, positions);
+    for (const steps of [0, 300]) {
+      for (let i = 0; i < steps; i++) stepForceLayout(positions, graph.edges);
+      for (const edge of graph.edges) {
+        const a = positions.get(edge.source), b = positions.get(edge.target);
+        const dx = b.x - a.x, dy = b.y - a.y;
+        for (const p of positions.values()) {
+          if (p === a || p === b) continue;
+          const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy)));
+          assert.ok(Math.hypot(p.x - a.x - t * dx, p.y - a.y - t * dy) > 22, `edge crosses node ${p.id}`);
+        }
+      }
+      // Non-adjacent straight edges cross when each straddles the other's line.
+      const side = (a, b, p) => (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+      for (const [i, edge] of graph.edges.entries()) {
+        const a = positions.get(edge.source), b = positions.get(edge.target);
+        for (const other of graph.edges.slice(i + 1)) {
+          const c = positions.get(other.source), d = positions.get(other.target);
+          assert.ok(side(a, b, c) * side(a, b, d) >= 0 || side(c, d, a) * side(c, d, b) >= 0);
+        }
+      }
+    }
+    const pinned = positions.values().next().value;
+    pinned.x = 423; pinned.y = -100; pinned.pinned = true;
+    arrangeGraph(graph, positions);
+    assert.deepEqual([pinned.x, pinned.y], [423, -100]);
   }
 });
 

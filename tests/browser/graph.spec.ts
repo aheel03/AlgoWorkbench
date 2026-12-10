@@ -40,3 +40,28 @@ test('graph editor stays within mobile viewport', async ({ page }) => {
   await expect(page.getByRole('application', { name: 'Graph editor canvas' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
+
+test('auto arrange restores a readable branching tree and keeps pinned nodes in place', async ({ page }) => {
+  await page.goto('/graph');
+  await page.getByRole('textbox', { name: 'Graph edge list' }).fill('1 2\n2 3\n3 4\n4 5\n3 6\n6 7');
+  await page.getByRole('button', { name: 'Gravity ON' }).click();
+  const center = page.locator('[data-node-id="3"]');
+  await center.click();
+  await expect(center).toHaveClass(/pinned/);
+  const before = await center.getAttribute('transform');
+  await page.getByRole('button', { name: 'Auto arrange' }).click();
+  await expect(center).toHaveAttribute('transform', before!);
+  const spread = await page.locator('[data-node-id]').evaluateAll(nodes => {
+    const positions = new Map(nodes.map(el => {
+      const p = (el as SVGGElement).transform.baseVal.getItem(0).matrix;
+      return [el.getAttribute('data-node-id'), [p.e, p.f]];
+    }));
+    const [x, y] = positions.get('3')!;
+    const angles = ['2', '4', '6'].map(id => {
+      const [px, py] = positions.get(id)!;
+      return Math.atan2(py - y, px - x);
+    }).sort((a, b) => a - b);
+    return Math.min(angles[1] - angles[0], angles[2] - angles[1], angles[0] + 2 * Math.PI - angles[2]);
+  });
+  expect(spread).toBeGreaterThan(Math.PI / 2);
+});
