@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft, ArrowBigUp, BookOpen, Clock, Edit3, HelpCircle, LoaderCircle,
@@ -341,7 +342,7 @@ export function Forum({ ctx, active, postId, onOpenPost, onBackToForum, onOpenPr
       <div key={comment.id} className={`forum-comment ${isReply ? 'is-reply' : ''}`}>
         <div className="forum-comment-head">
           <button type="button" className="forum-author-link" onClick={() => onOpenProfile(comment.author.username)}>
-            <span className="avatar small">{comment.author.username.slice(0, 2).toUpperCase()}</span>
+            <Avatar className="avatar small" userId={comment.author.id} name={comment.author.username} />
             <strong>@{comment.author.username}</strong>
           </button>
           <span className="muted small-text">{formatStamp(comment.created_at)}</span>
@@ -521,7 +522,7 @@ export function Forum({ ctx, active, postId, onOpenPost, onBackToForum, onOpenPr
 
                     <div className="forum-detail-meta">
                       <button type="button" className="forum-author-link" onClick={() => onOpenProfile(thread.post.author.username)}>
-                        <span className="avatar small">{thread.post.author.username.slice(0, 2).toUpperCase()}</span>
+                        <Avatar className="avatar small" userId={thread.post.author.id} name={thread.post.author.username} />
                         <strong>@{thread.post.author.username}</strong>
                       </button>
                       <span>·</span>

@@ -25,3 +25,6 @@ input,select,textarea{background:var(--input-bg);border:1px solid var(--control-
 .stress-programs .panel-header select{font-size:12px}
 .tip-banner h3{font-size:18px}
 @media(max-width:620px){.page-heading p{font-size:14px}.workspace-toolbar .button{font-size:12px}.toolbar-label{font-size:12px}.tip-banner h3{font-size:14px}.tip-banner p{font-size:12px}.panel-header h2{font-size:13px}.field-help{font-size:11px}}
+
+.profile-picture { position: relative; overflow: hidden; }
+.profile-picture img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }

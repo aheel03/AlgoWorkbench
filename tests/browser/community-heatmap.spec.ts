@@ -64,6 +64,36 @@ function sampleHeatmap() {
   };
 }
 
+test('an account picture upload produces a thumbnail that survives reload', async ({ page }) => {
+  await signedIn(page);
+  let picture: Buffer | undefined;
+  await page.route('**/api/config', route => route.fulfill({ json: {
+    supabaseUrl: 'https://hlgkzndgvyumoxnsaozl.supabase.co', supabasePublishableKey: 'test-key', languages: [],
+  } }));
+  await page.route('**/api/account/heatmap?*', route => route.fulfill({ json: {
+    profile: { id: uid, username: 'pixel_player' }, heatmap: sampleHeatmap(),
+  } }));
+  await page.route('**/api/profile/picture', async route => {
+    expect(route.request().method()).toBe('PUT');
+    picture = Buffer.from(route.request().postDataJSON().jpeg, 'base64');
+    await route.fulfill({ status: 204 });
+  });
+  await page.route('**/api/public/pictures/**', route => route.fulfill(
+    picture ? { body: picture, contentType: 'image/jpeg' } : { status: 204 }
+  ));
+  await page.goto('/account');
+  const picker = page.getByLabel('Profile picture', { exact: true });
+  await picker.setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('invalid') });
+  await expect(page.getByText('The image could not be opened. Choose another file.')).toBeVisible();
+  expect(picture).toBeUndefined();
+  const png = await page.evaluate(() => document.createElement('canvas').toDataURL('image/png').split(',')[1]);
+  await picker.setInputFiles({ name: 'avatar.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+  await expect(page.getByText('Profile picture updated.')).toBeVisible();
+  await expect(page.locator('.profile-button img')).toHaveJSProperty('naturalWidth', 192);
+  await page.reload();
+  await expect(page.locator('.account-panel .profile-picture img')).toHaveJSProperty('naturalHeight', 192);
+});
+
 test('guests can discover profiles, inspect heatmaps, and copy public solutions and whiteboards', async ({ page }) => {
   const boardDoc = { ...emptyDocument(), elements: makePreset('tree', { x: 400, y: 250 }) };
 

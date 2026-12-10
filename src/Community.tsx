@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar';
 import { useEffect, useState } from 'react';
 import { Users, Search, RefreshCw, LoaderCircle, ChevronLeft, ChevronRight, FileCode2, BookMarked, PanelsTopLeft, Activity, ArrowRight, MessageSquare } from 'lucide-react';
 import { ErrorBox } from './components';
@@ -85,7 +86,7 @@ export function Community({ ctx, active, onOpenProfile }: {
                 onClick={() => onOpenProfile(item.username)}
               >
                 <div className="community-card-top">
-                  <span className="avatar large">{item.username.slice(0, 2).toUpperCase()}</span>
+                  <Avatar className="avatar large" userId={item.id} name={item.username} />
                   <div className="community-card-id">
                     <strong>@{item.username}</strong>
                     <span>Joined {new Date(item.created_at).toLocaleDateString()}</span>

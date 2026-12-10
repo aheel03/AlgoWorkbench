@@ -1,3 +1,4 @@
+import { Avatar } from './Avatar';
 import { useEffect, useState } from 'react';
 import { ArrowLeft, ArrowBigUp, BookMarked, Calendar, Code2, Copy, Download, FileCode2, Globe, LoaderCircle, MessageSquare, PanelsTopLeft, Share2, UserRound } from 'lucide-react';
 import { serializeSvg, type BoardDocument } from '../shared/whiteboard.js';
@@ -120,7 +121,7 @@ export function PublicProfile({ ctx, username, active, onBack, onEditAccount, on
       ) : (
         <>
           <section className="panel profile-banner">
-            <div className="large-avatar">{data.profile.username.slice(0, 2).toUpperCase()}</div>
+            <Avatar className="large-avatar" userId={data.profile.id} name={data.profile.username} />
             <div className="profile-identity">
               <div className="eyebrow"><span className="tiny-square" /> PUBLIC PROFILE</div>
               <h1>@{data.profile.username}</h1>

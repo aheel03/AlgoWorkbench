@@ -309,7 +309,29 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
   app.get('/api/public/profiles/:username/whiteboards/:id', asyncRoute((req, res) =>
     readPublicItem(req, res, 'whiteboards', 'id,title,document,is_public,created_at,updated_at', 'Whiteboard')));
 
+  app.get('/api/public/pictures/:id', asyncRoute(async (req, res) => {
+    const id = uuidSchema.parse(req.params.id);
+    const { data, error } = await client().from('profile_pictures').select('jpeg').eq('user_id', id).maybeSingle();
+    if (error) featureDbError(error, 'supabase/migrations/20261210_profile_pictures.sql');
+    res.set('Cache-Control', 'public, no-cache');
+    if (!data) return res.status(204).end();
+    res.type('image/jpeg').send(Buffer.from(data.jpeg, 'base64'));
+  }));
+
   app.use('/api', auth);
+  app.put('/api/profile/picture', asyncRoute(async (req, res) => {
+    const jpeg = req.body?.jpeg;
+    if (typeof jpeg !== 'string' || jpeg.length > 65536 || !/^\/9j\/[A-Za-z0-9+/]*={0,2}$/.test(jpeg)) {
+      throw new HttpError(400, 'Choose a valid profile picture.');
+    }
+    const bytes = Buffer.from(jpeg, 'base64');
+    if (bytes.toString('base64') !== jpeg || bytes.readUInt16BE(bytes.length - 2) !== 0xffd9) {
+      throw new HttpError(400, 'Invalid JPEG thumbnail.');
+    }
+    const { error } = await req.db.from('profile_pictures').upsert({ user_id: req.user.id, jpeg });
+    if (error) featureDbError(error, 'supabase/migrations/20261210_profile_pictures.sql');
+    res.status(204).end();
+  }));
   const runLimiter = rateLimit({ windowMs: 60000, limit: 20, keyGenerator: req => req.user.id, message: { error: 'You can run code 20 times a minute. Please wait.' } });
   app.post('/api/run', runLimiter, asyncRoute(async (req, res) => {
     const data = runSchema.parse(req.body);

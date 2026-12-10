@@ -1,3 +1,4 @@
+import { Avatar, makeThumbnail } from './Avatar';
 import { useEffect, useState } from 'react';
 import { FileCode2, FolderOpen, Trash2, LogOut, UserRound, ShieldCheck, LoaderCircle, FlaskConical, RefreshCw, ExternalLink, Share2, Users } from 'lucide-react';
 import { api, errorMessage, languageNames } from './lib';
@@ -49,12 +50,13 @@ export function Library({ ctx, refresh, onOpen, onHistory }: { ctx: AppContext; 
   </div>;
 }
 
-export function Account({ ctx, onOpenPublicProfile, onOpenCommunity }: {
-  ctx: AppContext; onOpenPublicProfile: (username: string) => void; onOpenCommunity: () => void;
+export function Account({ ctx, onPictureSaved, onOpenPublicProfile, onOpenCommunity }: {
+  ctx: AppContext; onPictureSaved: () => void; onOpenPublicProfile: (username: string) => void; onOpenCommunity: () => void;
 }) {
   const [username, setUsername] = useState(ctx.session?.user.user_metadata.username || '');
   const [savedUsername, setSavedUsername] = useState(ctx.session?.user.user_metadata.username || '');
   const [heatmap, setHeatmap] = useState<HeatmapData | null>(null);
+  const [uploading, setUploading] = useState(false);
   const [year, setYear] = useState<number | null>(null);
   const [heatmapLoading, setHeatmapLoading] = useState(false);
   const [heatmapError, setHeatmapError] = useState<string | null>(null);
@@ -96,6 +98,22 @@ export function Account({ ctx, onOpenPublicProfile, onOpenCommunity }: {
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   }
 
+  async function uploadPicture(file: File) {
+    const session = ctx.session;
+    if (!session) return;
+    setUploading(true);
+    setError(null);
+    try {
+      const jpeg = await makeThumbnail(file);
+      await api(ctx, '/profile/picture', {
+        method: 'PUT', headers: { Authorization: `Bearer ${session.access_token}` }, body: JSON.stringify({ jpeg }),
+      });
+      onPictureSaved();
+      ctx.notify('Profile picture updated.');
+    } catch (e) { setError(errorMessage(e)); }
+    finally { setUploading(false); }
+  }
+
   async function copyProfileLink() {
     if (!savedUsername) return;
     try {
@@ -123,7 +141,15 @@ export function Account({ ctx, onOpenPublicProfile, onOpenCommunity }: {
         <section className="panel account-panel">
           <div className="panel-header"><h2><UserRound size={17} /> Account details</h2><span className="tag"><ShieldCheck size={13} /> VERIFIED SESSION</span></div>
           <form className="form-stack account-form" onSubmit={e => void save(e)}>
-            <div className="large-avatar">{String(username || ctx.session.user.email || '?').slice(0, 2).toUpperCase()}</div>
+            <Avatar className="large-avatar" userId={ctx.session.user.id} name={String(username || ctx.session.user.email || '?')} />
+            <label>Profile picture
+              <input type="file" accept="image/jpeg,image/png,image/webp" disabled={uploading} aria-describedby="picture-help" onChange={e => {
+                const file = e.currentTarget.files?.[0];
+                e.currentTarget.value = '';
+                if (file) void uploadPicture(file);
+              }} />
+            </label>
+            <p className="muted small-text" id="picture-help" role="status">{uploading ? 'Uploading picture...' : 'JPEG, PNG, or WebP up to 5 MB. Your picture is public and saves immediately.'}</p>
             <label>Username<input value={username} minLength={3} maxLength={24} pattern="[a-zA-Z0-9_]+" required onChange={e => setUsername(e.target.value)} /></label>
             <label>Email address<input value={ctx.session.user.email || ''} readOnly className="readonly" /></label>
             <p className="muted small-text">Member since {new Date(ctx.session.user.created_at).toLocaleDateString()}. Your password and sessions are managed securely by Supabase.</p>

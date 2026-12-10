@@ -68,6 +68,7 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
     forum_posts: new Map(),
   };
   const activity = [];
+  const pictures = new Map();
   let missingMigration = false;
   const realFetch = globalThis.fetch;
 
@@ -144,6 +145,17 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
 
     const method = options.method || 'GET';
     const columns = url.searchParams.get('select') || '*';
+
+    if (url.pathname === '/rest/v1/profile_pictures') {
+      if (method === 'POST') {
+        const { user_id, jpeg } = JSON.parse(options.body);
+        assert.equal(user_id, user.id);
+        pictures.set(user_id, { jpeg });
+        return new Response(null, { status: 201 });
+      }
+      const picture = pictures.get(url.searchParams.get('user_id').slice(3));
+      return Response.json(picture ? [picture] : []);
+    }
 
     if (url.pathname === '/rest/v1/profiles') {
       if (method === 'GET') {
@@ -233,6 +245,20 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
   });
 
   // Private routes still enforce auth.
+  const pictureRoute = '/profile/picture';
+  const alicePicture = `/public/pictures/${users['session-a'].id}`;
+  assert.equal((await call(alicePicture)).status, 204);
+  assert.equal((await call(pictureRoute, { method: 'PUT', body: {} })).status, 401);
+  assert.equal((await call(pictureRoute, { method: 'PUT', token: 'session-a', body: { jpeg: 'bad data' } })).status, 400);
+  // A one-pixel JPEG.
+  const jpeg = Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAj/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJ/AB//Z', 'base64');
+  assert.equal((await call(pictureRoute, { method: 'PUT', token: 'session-a', body: {
+    jpeg: jpeg.toString('base64'), user_id: users['session-b'].id,
+  } })).status, 204);
+  const savedPicture = await call(alicePicture);
+  assert.equal(savedPicture.headers.get('content-type'), 'image/jpeg');
+  assert.deepEqual(Buffer.from(await savedPicture.arrayBuffer()), jpeg);
+  assert.equal((await call(`/public/pictures/${users['session-b'].id}`)).status, 204);
   assert.equal((await call('/account/heatmap')).status, 401);
   assert.equal((await call('/solutions/11111111-1111-4111-8111-111111111111/visibility', { method: 'PATCH', body: { is_public: false } })).status, 401);
 

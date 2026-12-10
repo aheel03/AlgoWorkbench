@@ -57,7 +57,7 @@ This diagnostic sends no emails and creates no accounts. It deliberately uses an
 
 ## Features
 
-- **Accounts & Public Profiles:** email/password sign-up, confirmation-aware feedback, sign-in/out, persistent sessions, editable unique usernames, auto-provisioned public profiles at `/u/<username>`, a **Community** directory at `/community`, and a GitHub-like activity heatmap tracking every code run, stress save, code save, and whiteboard save.
+- **Accounts & Public Profiles:** email/password sign-up, confirmation-aware feedback, sign-in/out, persistent sessions, editable unique usernames and public profile pictures (existing installations need the [profile pictures migration](supabase/migrations/20261210_profile_pictures.sql)), auto-provisioned public profiles at `/u/<username>`, a **Community** directory at `/community`, and a GitHub-like activity heatmap tracking every code run, stress save, code save, and whiteboard save.
 - **Visibility Controls:** saved IDE solutions, templates, and whiteboards are public by default unless marked **Private** in the editor/save dialog or list views. Public items appear on `/u/<username>` with read-only previews and copy/open-in-workspace actions.
 - **IDE:** CodeMirror editor with syntax highlighting, autocomplete, indentation, search, undo, code folding, custom stdin, stdout/stderr, execution status, runtime and memory metrics, local drafts, account saves, reopening/deleting saved solutions, and source downloads. `Ctrl+Enter` runs; `Ctrl+S` saves.
 - **Languages:** C++20, Python 3, Java, JavaScript, and C. All compilation happens in OnlineCompiler.io's remote sandbox. Programs are never executed on the application server.
