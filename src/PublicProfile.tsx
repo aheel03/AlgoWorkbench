@@ -138,16 +138,16 @@ export function PublicProfile({ ctx, username, active, sessionLogRevision, onBac
           <section className="panel public-items-panel">
             <div className="panel-header public-tabs-header">
               <div className="public-tabs" role="tablist" aria-label="Public items">
-                <button role="tab" aria-selected={tab === 'solutions'} className={tab === 'solutions' ? 'active' : ''} onClick={() => setTab('solutions')}>
+                <button role="tab" data-session-action="Solutions" aria-selected={tab === 'solutions'} className={tab === 'solutions' ? 'active' : ''} onClick={() => setTab('solutions')}>
                   <FileCode2 size={15} /> Solutions <span className="count-tag">{data.solutions.length}</span>
                 </button>
-                <button role="tab" aria-selected={tab === 'templates'} className={tab === 'templates' ? 'active' : ''} onClick={() => setTab('templates')}>
+                <button role="tab" data-session-action="Templates" aria-selected={tab === 'templates'} className={tab === 'templates' ? 'active' : ''} onClick={() => setTab('templates')}>
                   <BookMarked size={15} /> Templates <span className="count-tag">{data.templates.length}</span>
                 </button>
-                <button role="tab" aria-selected={tab === 'whiteboards'} className={tab === 'whiteboards' ? 'active' : ''} onClick={() => setTab('whiteboards')}>
+                <button role="tab" data-session-action="Whiteboards" aria-selected={tab === 'whiteboards'} className={tab === 'whiteboards' ? 'active' : ''} onClick={() => setTab('whiteboards')}>
                   <PanelsTopLeft size={15} /> Whiteboards <span className="count-tag">{data.whiteboards.length}</span>
                 </button>
-                <button role="tab" aria-selected={tab === 'posts'} className={tab === 'posts' ? 'active' : ''} onClick={() => setTab('posts')}>
+                <button role="tab" data-session-action="Posts" aria-selected={tab === 'posts'} className={tab === 'posts' ? 'active' : ''} onClick={() => setTab('posts')}>
                   <MessageSquare size={15} /> Posts <span className="count-tag">{(data.posts ?? []).length}</span>
                 </button>
                 <button role="tab" aria-selected={tab === 'session-logs'} className={tab === 'session-logs' ? 'active' : ''} onClick={() => setTab('session-logs')}>

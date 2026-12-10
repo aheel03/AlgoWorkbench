@@ -79,6 +79,8 @@ test('a signed-in recording publishes redacted events and appears on the public 
     const { events } = route.request().postDataJSON();
     expect(events).toContainEqual([expect.any(Number), 'ide', 'Key pressed']);
     expect(events).toContainEqual([expect.any(Number), 'ide', 'Reset code']);
+    expect(events).toContainEqual([expect.any(Number), 'ide', 'Key: Escape']);
+    expect(events).toContainEqual([expect.any(Number), 'ide', 'Tools']);
     expect(events).toContainEqual([expect.any(Number), 'tools', 'Page opened']);
     expect(JSON.stringify(events)).not.toContain('private text');
     published = true;
@@ -93,6 +95,7 @@ test('a signed-in recording publishes redacted events and appears on the public 
   const input = page.getByRole('textbox', { name: 'Custom input' });
   await input.pressSequentially('private text');
   await page.getByRole('button', { name: 'Reset code' }).click();
+  await page.getByRole('button', { name: 'Close dialog' }).focus();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: /^Tools/ }).click();
   await page.getByRole('button', { name: 'Stop recording' }).click();

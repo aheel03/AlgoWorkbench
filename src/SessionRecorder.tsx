@@ -3,7 +3,7 @@ import { Circle, Square } from 'lucide-react';
 import { ErrorBox, Modal } from './components';
 import { api, errorMessage } from './lib';
 import type { AppContext } from './types';
-import { buttonActions, MAX_SESSION_EVENTS, navigationKeys, sessionPages } from '../shared/session-log.js';
+import { buttonActions, MAX_SESSION_EVENTS, navigationKeys, sessionPages, shortcutKeys } from '../shared/session-log.js';
 import './session-logs.css';
 
 type Recording = { id: string; startedAt: number; endedAt: number | null; events: [number, string, string][] };
@@ -46,17 +46,27 @@ export function SessionRecorder({ ctx, page, onPublished }: { ctx: AppContext; p
     if (phase !== 'recording') return;
     function click(event: MouseEvent) {
       if (!(event.target instanceof Element) || event.target.closest('[data-session-control]')) return;
-      const control = event.target.closest('button, [role="button"], [role="tab"], a[href], input, select, label, summary');
+      const control = event.target.closest('button, [role="button"], [role="tab"], a[href], input, textarea, select, label, summary');
       if (!control) return;
-      if (control.matches('a[href]')) { append('Link opened'); return; }
-      if (control.matches('input, select, label')) { append('Control clicked'); return; }
-      const label = control.getAttribute('aria-label') ?? control.textContent?.trim() ?? '';
-      append(buttonActions.includes(label) ? label : 'Button pressed');
+      const label = [control.getAttribute('data-session-action'), control.getAttribute('aria-label'),
+        control.getAttribute('title'), control.textContent?.trim()]
+        .find(value => value && buttonActions.includes(value));
+      if (control.matches('a[href]')) { append(label ? `Link: ${label}` : 'Link opened'); return; }
+      if (control.matches('input, textarea, select, label')) { append(label ? `Control: ${label}` : 'Control clicked'); return; }
+      append(label ?? 'Button pressed');
     }
     function keydown(event: KeyboardEvent) {
       const target = event.target;
-      const editable = target instanceof Element && target.closest('input, textarea, select, [contenteditable], [role="textbox"]');
-      append(!editable && navigationKeys.includes(event.key) ? `Key: ${event.key}` : 'Key pressed');
+      const element = target instanceof Element ? target : null;
+      if (element?.closest('input[type="password"]') || event.isComposing) return;
+      const editable = element?.closest('input, textarea, select, [contenteditable], [role="textbox"]');
+      const key = event.key === ' ' ? 'Space' : event.key;
+      const shortcutKey = key.length === 1 ? key.toUpperCase() : key;
+      if (!event.altKey && event.ctrlKey !== event.metaKey && shortcutKeys.includes(shortcutKey)) {
+        append(`Key: ${event.metaKey ? 'Meta' : 'Ctrl'}+${event.shiftKey ? 'Shift+' : ''}${shortcutKey}`);
+      } else {
+        append(!editable && navigationKeys.includes(key) ? `Key: ${key}` : 'Key pressed');
+      }
     }
     document.addEventListener('click', click, true);
     document.addEventListener('keydown', keydown, true);

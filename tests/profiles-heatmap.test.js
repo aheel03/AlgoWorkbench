@@ -282,16 +282,23 @@ test('public profiles, visibility toggles, heatmap activity, and cross-user isol
   const logWrite = `/session-logs/${logId}`;
   const logList = '/public/profiles/alice_cp/session-logs';
   const logFile = `${logList}/${logId}`;
-  const log = { started_at: '2026-12-10T00:00:00Z', ended_at: '2026-12-10T00:00:01Z', events: [[0, 'ide', 'Page opened'], [10, 'ide', 'Key pressed']] };
+  const log = { started_at: '2026-12-10T00:00:00Z', ended_at: '2026-12-10T00:00:01Z', events: [
+    [0, 'ide', 'Page opened'], [10, 'ide', 'Key pressed'], [20, 'ide', 'Reset code'],
+    [30, 'ide', 'Key: Ctrl+S'], [40, 'ide', 'Control: Custom input'],
+  ] };
   assert.equal((await call(logWrite, { method: 'PUT', body: log })).status, 401);
   assert.equal((await call(logWrite, { method: 'PUT', token: 'session-a', body: { ...log, events: [[1, 'ide', 'raw text']] } })).status, 400);
   assert.equal((await call(logWrite, { method: 'PUT', token: 'session-a', body: log })).status, 204);
   assert.equal((await call(logWrite, { method: 'PUT', token: 'session-a', body: log })).status, 204);
   const listed = await (await call(logList)).json();
-  assert.deepEqual(listed.items, [{ id: logId, started_at: log.started_at, ended_at: log.ended_at, event_count: 2 }]);
+  assert.deepEqual(listed.items, [{ id: logId, started_at: log.started_at, ended_at: log.ended_at, event_count: 5 }]);
   const download = await call(logFile);
   assert.match(download.headers.get('content-disposition'), /attachment; filename="session-.*\.json"/);
-  assert.deepEqual((await download.json()).events[1], { elapsed_ms: 10, page: 'ide', action: 'Key pressed' });
+  const { events } = await download.json();
+  assert.deepEqual(events[1], { elapsed_ms: 10, page: 'ide', action: 'Key pressed', type: 'keypress', redacted: true });
+  assert.deepEqual(events[2], { elapsed_ms: 20, page: 'ide', action: 'Reset code', type: 'button', button: 'Reset code' });
+  assert.equal(events[3].key, 'Ctrl+S');
+  assert.equal(events[4].control, 'Custom input');
   assert.equal((await call(`/public/profiles/bob_solver/session-logs/${logId}`)).status, 404);
   await call(logWrite, { method: 'DELETE', token: 'session-b' });
   assert.equal((await call(logFile)).status, 200);

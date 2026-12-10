@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { existsSync } from 'node:fs';
 import path from 'node:path';
 import { z, ZodError } from 'zod';
-import { MAX_SESSION_EVENTS, sessionPages, sessionActions } from '../shared/session-log.js';
+import { MAX_SESSION_EVENTS, sessionPages, sessionActions, sessionEventDetails } from '../shared/session-log.js';
 import {
   LANGUAGES, runSchema, stressSchema, stressStepSchema, stressReportSchema,
   solutionSchema, profileSchema, whiteboardSchema, templateSchema, templateQuerySchema,
@@ -361,7 +361,7 @@ export function createApp({ serverless = false, serveFrontend = true } = {}) {
     if (!data) throw new HttpError(404, 'Session log not found.');
     const file = {
       profile: profile.username, started_at: data.started_at, ended_at: data.ended_at,
-      events: data.events.map(([elapsed_ms, page, action]) => ({ elapsed_ms, page, action })),
+      events: data.events.map(([elapsed_ms, page, action]) => ({ elapsed_ms, page, action, ...sessionEventDetails(action) })),
     };
     res.attachment(`session-${id}.json`).type('application/json').send(JSON.stringify(file, null, 2));
   }));
